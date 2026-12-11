@@ -1,0 +1,84 @@
+{
+  "name": "@dsh-external/dsh-wish-specializer",
+  "version": "1.0.3",
+  "private": true,
+  "description": "Poteto Wish Coding — an independent wish-driven development template for native DSH PTC, with asynchronous advisors and evidence-based acceptance.",
+  "type": "module",
+  "main": "./po06/lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./po06/lib/index.js"
+    },
+    "./client": {
+      "default": "./po06/lib/client.js"
+    },
+    "./check": {
+      "default": "./po06/lib/wish-check.js"
+    },
+    "./cordis.patch.yml": "./po06/cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "license": "BSD-3-Clause",
+  "peerDependencies": {
+    "cordis": ">=4.0.0-rc <5"
+  },
+  "peerDependenciesMeta": {
+    "cordis": {
+      "optional": true
+    }
+  },
+  "files": [
+    "po06/lib",
+    "po06/package.json",
+    "po06/playbooks",
+    "po06/runtime",
+    "po06/cordis.patch.yml",
+    "po06/README.md",
+    "po06/HELP-0.6.md",
+    "po06/HELP-0.6.en.md",
+    "po06/eval/HOLDOUT-v2.md",
+    "po06/eval/HOLDOUT-v1.md",
+    "docs/KEYWORDS.md",
+    "docs/AUTOPILOT.md",
+    "examples/profile.patch.yml",
+    "THIRD_PARTY_NOTICES.md",
+    "po06/lenses",
+    "po06/META-SUPERVISOR.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./po06/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "immediately": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CrepuscularIRIS/poteto-wish-coding.git"
+  },
+  "homepage": "https://github.com/CrepuscularIRIS/poteto-wish-coding#readme",
+  "bugs": {
+    "url": "https://github.com/CrepuscularIRIS/poteto-wish-coding/issues"
+  },
+  "scripts": {
+    "test": "node po06/scripts/run-suites.mjs",
+    "pack:check": "npm pack --dry-run --ignore-scripts"
+  },
+  "keywords": [
+    "dsh",
+    "wish-driven-development",
+    "ptc",
+    "async-advisors",
+    "visual-polish",
+    "code-review"
+  ]
+}

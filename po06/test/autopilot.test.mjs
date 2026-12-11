@@ -1,0 +1,43 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {signalRequest,recheckPlan,WORKFLOW} from '../lib/autopilot.js'
+import {withAdvisorWorkflow} from '../lib/advisor-workflow.js'
+import {runIndependentProbe} from '../lib/advisor-investigation.js'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+const obs=(seq,text,isError)=>({type:'tool/ptc-dispatch',seq,data:{arguments:{command:text},content:[{type:'text',text}],isError}})
+test('two unrelated failures or missing experiment never escalate the active Goal',()=>{
+ const events=[obs(1,'failure check_a',true),obs(2,'failure check_b',true),obs(3,'failure check_a',true),obs(4,'observed clock advances twice',false)]
+ const q={kind:'recover',question:'Which milestone to revisit?',decision:'Choose rollback point',check:'check_a',premise:'Clock advances once',failures:[1,2],experiment:4,consequence:'Original replay assumption failed'}
+ const goal={phase:'active'},failed=e=>e.data.isError
+ assert.ok(signalRequest(q,events,goal,failed).error)
+ q.failures=[1,3];assert.ok(signalRequest(q,events,null,failed).error)
+ assert.match(signalRequest(q,events,goal,failed).observation,/twice/)
+ assert.ok(signalRequest({...q,experiment:1},events,goal,failed).error)
+})
+test('rechecks bind a prior receipt, open issues and a changed inspected file',()=>{
+ const before={id:'one',sources:[{path:'main.js',sha256:'a'}],pending:['retry behavior']}
+ assert.ok(recheckPlan(before,'other',['main.js'],()=> 'b').error)
+ assert.ok(recheckPlan(before,'one',['main.js'],()=> 'a').error)
+ assert.deepEqual(recheckPlan(before,'one',['main.js'],()=> 'b').pending,before.pending)
+ assert.ok(recheckPlan({...before,pending:[]},'one',['main.js'],()=> 'b').error)
+})
+test('strict Worker prompt omits legacy methodology and disappears when disabled',()=>{
+ const pol={injectPacket:true,advisor:true}
+ const text=withAdvisorWorkflow('original',pol,'','',WORKFLOW)
+ assert.match(text,/autopilot_signal/);assert.equal(text,WORKFLOW+'\n\noriginal')
+ assert.equal(withAdvisorWorkflow('original',{...pol,advisor:false},'','',WORKFLOW),'original')
+})
+test('review probe only mounts named files and fails closed for unconfigured desktop',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'autopilot-probe-'))
+ try{
+  writeFileSync(join(root,'source.txt'),'actual');writeFileSync(join(root,'other.txt'),'private')
+  const run={root,depth:'full',enabled:true,trace:[]}
+  const args={inputs:['source.txt'],script:'test "$(cat source.txt)" = actual && test ! -e other.txt && ! touch /workspace/new-file',description:'isolated inputs'}
+  assert.equal((await runIndependentProbe({...run,depth:'lite'},args)).ok,false)
+  const r=await runIndependentProbe(run,args)
+  if(r.launched)assert.equal(r.exitCode,0);else assert.equal(r.completed,false)
+  assert.equal((await runIndependentProbe(run,{...args,surface:'desktop'})).completed,false)
+ }finally{rmSync(root,{recursive:true,force:true})}
+})

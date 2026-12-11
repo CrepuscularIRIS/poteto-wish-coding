@@ -26,7 +26,7 @@ test('rechecks bind a prior receipt, open issues and a changed inspected file',(
 test('strict Worker prompt omits legacy methodology and disappears when disabled',()=>{
  const pol={injectPacket:true,advisor:true}
  const text=withAdvisorWorkflow('original',pol,'','',WORKFLOW)
- assert.match(text,/autopilot_signal/);assert.doesNotMatch(text,/Superpowers · Worker core rules/)
+ assert.match(text,/autopilot_signal/);assert.equal(text,WORKFLOW+'\n\noriginal')
  assert.equal(withAdvisorWorkflow('original',{...pol,advisor:false},'','',WORKFLOW),'original')
 })
 test('review probe only mounts named files and fails closed for unconfigured desktop',async()=>{

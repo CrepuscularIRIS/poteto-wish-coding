@@ -300,9 +300,11 @@ const GOAL_REVIEW_PROMPT = '你是全面 Goal 独立审查员。独立审查整�
 function isReviewSession(session) {
   return isSubagentSession(session) && (independentSessionId(session.id) || session.header.agentPreset === 'wish-review')
 }
-const [DEBUG_PLAYBOOK, VERIFY_PLAYBOOK, REVIEW_LITE_PLAYBOOK, REVIEW_GOAL_PLAYBOOK] = [
-  '03-systematic-debugging', '04-verification-before-completion', '06-review-lite', '07-review-goal',
-].map(name => readFileSync(new URL('../playbooks/' + name + '.md', import.meta.url), 'utf8').replace(/<!--[^]*?-->/g, '').trim())
+const DEBUG_PLAYBOOK = 'Reproduce the reported behavior. State what you expected and what you saw. Identify one observation that would distinguish the likely causes. After a fix, repeat the original check.'
+const VERIFY_PLAYBOOK = 'Compare the observed result with the original request. Give the file, command or screenshot that supports each conclusion. Say which requirements still need checking.'
+const readReviewGuide = name => readFileSync(new URL('../playbooks/' + name + '.md', import.meta.url),'utf8').trim()
+const REVIEW_LITE_PLAYBOOK = readReviewGuide('review')
+const REVIEW_GOAL_PLAYBOOK = readReviewGuide('goal-review')
 
 // Reuse the evidence and acceptance pipeline with the native child as its report source.
 async function* streamSubagentReview(subagents, parent, childId, { system, messages, signal }, run, independentRuns) {
@@ -2485,7 +2487,7 @@ let syncAdvisorToolsRef=null
         if (review && !finalReview && args.stageId !== undefined && VISUAL_SCOPES.has(args.scope)) {
           return { ok: false, reason: 'visual-review-final-only', note: '请先用实际测试验证行为，在全局审查时统一提交当前截图。' }
         }
-        let playbook = fullGoalReview ? 'For user-visible flows run review_probe with surface browser or desktop, inputs listing the needed files. Start a project fixture inside the probe and drive its real UI using $AUTOPILOT_COMPUTER_USE mcp (stdio); save the final screenshot at /scratch/acceptance.png (max 512 KiB), or use browser automation inside the private display. Supply before, action, after observations. If unavailable report unverified.\n'+REVIEW_GOAL_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK : liteReview ? REVIEW_LITE_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK + '\nHost adaptation: the RUN step applies to the Worker; reviewer only reads evidence and never runs commands.' : finalReview ? VERIFY_PLAYBOOK + '\n\n' + readFileSync(new URL('../playbooks/legacy/05-code-review.md',import.meta.url),'utf8').replace(/<!--[^]*?-->/g,'').trim()
+        let playbook = fullGoalReview ? 'For user-visible flows run review_probe with surface browser or desktop, inputs listing the needed files. Start a project fixture inside the probe and drive its real UI using $AUTOPILOT_COMPUTER_USE mcp (stdio); save the final screenshot at /scratch/acceptance.png (max 512 KiB), or use browser automation inside the private display. Supply before, action, after observations. If unavailable report unverified.\n'+REVIEW_GOAL_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK : liteReview ? REVIEW_LITE_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK + '\nFor this review, inspect the supplied evidence. The Worker runs the tests.' : finalReview ? VERIFY_PLAYBOOK + '\n\n' + REVIEW_LITE_PLAYBOOK
           : investigation ? DEBUG_PLAYBOOK + '\n独立调查：从真实源码、差异与现场日志区分症状和根因；列竞争假设、最小可证伪实验、恢复路线及停止条件。不要运行任意命令，实际复现和修复由 Worker 执行。'
           : review ? VERIFY_PLAYBOOK : args.mode === 'diagnose_failure' ? DEBUG_PLAYBOOK : ''
         if (args.advisorRoute === 'polish') playbook = 'Use the current rendered view as evidence. Identify the single most useful finishing change or keep the result. For a page, locate the hierarchy, spacing or motion issue. For a render, locate the material, light or camera issue. Give the Worker a specific adjustment and a like-for-like comparison. Cite the current image ID. Preserve working interactions and the user’s chosen style.'

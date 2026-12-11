@@ -94,7 +94,7 @@ export function renderAdvisorVoice(report, { english = false } = {}) {
     const heading = english ? '[Advisor decision · advice only]' : '【顾问决策 · 建议非授权】'
     const body = [heading + ' ' + report.decision, report.summary]
     if (report.contribution) body.push(report.contribution)
-    for (const [label, key] of [[english?'Constraints':'约束','constraints'],[english?'Defaults':'默认值','defaults'],['DoD','dod']]) {
+    for (const [label, key] of [[english?'Constraints':'约束','constraints'],[english?'Defaults':'默认值','defaults'],[english?'Acceptance criteria':'验收条件','dod']]) {
       if (Array.isArray(report[key]) && report[key].length) body.push(label+': '+report[key].join('；'))
     }
     for (const f of report.findings || []) if (f?.text) body.push(f.text)

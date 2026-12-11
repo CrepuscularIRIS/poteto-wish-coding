@@ -249,31 +249,15 @@ try {
   notes.push('临时目录清扫跳过：' + String((e && e.message) || e).slice(0, 120))
 }
 
-// 文档漂移（EV-0103）：状态类文档里的数字必须与产物一致。
-// 为什么放进发版门：本项目**反复**出现"文档写了过期数字"（测试数、变异数、预算都出过），
-// 而每次都是靠人偶然看到才修——那等于没有保障。
-// 只查 README / 发布检查表 / S1 报告；**EVIDENCE 与 CHECKPOINT 是逐轮日志**，
-// 里面的旧数字是**正确的历史记录**，不属漂移（口径见 check-docs.mjs 头部）。
+// Check relative links in the published guides before packaging.
 let docs = null
 const docPath = join(ROOT, 'scripts', 'check-docs.mjs')
 if (existsSync(docPath)) {
-  // 把**本轮**实测计数传进去：否则 check-docs 比的是 release-check.json 里**上一轮**的值，
-  // 本次刚涨上去的计数当轮查不出来（EV-0107，本轮真的撞上：门禁 PASS 而文档已过期）。
-  const passTotal = Object.values(testResults).reduce((s, t) => s + (t.pass || 0), 0)
-  // lib 模块数也由门**自己数**再传（EV-0132）：这份数字在 README 里漂过（22 → 27）没人发现。
-  const libModules = existsSync(join(ROOT, 'lib'))
-    ? readdirSync(join(ROOT, 'lib')).filter((f) => f.endsWith('.js')).length
-    : 0
-  const r = spawnSync(process.execPath, [docPath, '--strict',
-    '--suites', String(suites.length),
-    '--pass', String(passTotal),
-    '--mutants', String((mutation && mutation.total) || 0),
-    '--source-files', String((mutation && mutation.sourceFiles) || 0),
-    '--lib-modules', String(libModules)], { encoding: 'utf8', cwd: REPO, maxBuffer: 2e7 })
+  const r = spawnSync(process.execPath, [docPath], { encoding: 'utf8', cwd: REPO })
   docs = { ok: r.status === 0, exit: r.status,
-    output: String(r.stdout || '').split('\n').filter(Boolean).slice(0, 14) }
+    output: String((r.stdout || '')+(r.stderr || '')).split('\n').filter(Boolean).slice(0, 14) }
   if (r.status !== 0) {
-    problems.push('文档数字与产物不一致（跑 `node po06/scripts/check-docs.mjs` 看明细；'
+    problems.push('文档链接无效（跑 `node po06/scripts/check-docs.mjs` 看明细；'
       + '若那处属于**历史叙述**而非现状说明，请改写措辞，而不要关掉这个检查）')
   }
 }

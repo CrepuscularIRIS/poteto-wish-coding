@@ -150,7 +150,7 @@ t('冷启动：没装时三、四节明说"跳过"，且不得出现 Cannot find
 t('冷启动：结论里给出**能照抄的装法**（不必让用户去翻文档）', () => {
   const r = run({ noPkg: true })
   ok(r.stdout.includes('dsh plugin --profile p1 add <tgz>'), '应给出装包命令：\n' + r.stdout)
-  ok(r.stdout.includes('po06/README.md'), '应指向细节文档：\n' + r.stdout)
+  ok(r.stdout.includes('https://github.com/CrepuscularIRIS/poteto-wish-coding#readme'), '应指向细节文档：\n' + r.stdout)
   // 装了之后不该再出现这段冷启动指引（否则页面上永远挂着一段无关的话）
   const okRun = run()
   ok(!okRun.stdout.includes('dsh plugin --profile p1 add <tgz>'), '装好了就不该再印装法：\n' + okRun.stdout)

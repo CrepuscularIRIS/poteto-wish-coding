@@ -32,7 +32,7 @@ test('TODO starts async Flash, completed TODO triggers further professional elab
   await f.flush()
   assert.equal(f.calls[0].model,'deepseek-v4.1-flash')
   assert.equal(f.calls[0].payload.reason,'todo-transition')
-  for(const term of ['Domain Lens','Pre-mortem','Second-Order Thinking'])assert.ok(f.calls[0].system.includes(term))
+  for(const term of ['当前子问题','可能在哪里失败','查证线索'])assert.ok(f.calls[0].system.includes(term))
   assert.doesNotMatch(f.calls[0].system,/5 Whys|JTBD|EARS|GORE|Standard of Care/)
   assert.equal(f.supervisor.take(f.session).length,1)
   assert.equal(f.supervisor.take(f.session).length,0)
@@ -48,8 +48,8 @@ test('goal orientation uses Kimi once; later authorized semantics retain origina
   const f=fixture({kimiMs:10000,kimiMax:2})
   f.user('original user wish');f.goal();f.todo();f.step();await f.flush()
   assert.deepEqual(f.calls.map(x=>x.model),['deepseek-v4.1-flash','k3.1-pro'])
-  assert.match(f.calls[1].system,/Rolling Wave Planning/)
-  assert.match(f.calls[1].system,/Chesterton’s Fence/)
+  assert.match(f.calls[1].system,/按新证据调整接下来的里程碑/)
+  assert.match(f.calls[1].system,/修改既有架构或契约前先理解/)
   assert.doesNotMatch(f.calls[1].system,/GORE|KAOS|GQM|Receding Horizon Control|EARS|5 Whys/)
   f.user('authorized refinement');f.goal(2,'Refined Goal');f.todo();f.step();await f.flush()
   assert.equal(f.calls.filter(x=>x.model==='k3.1-pro').length,1)
@@ -84,7 +84,7 @@ test('two distinct protocol failures trigger without duplicate root/PTC count or
   }
   assert.equal(f.calls.length,1)
   assert.equal(f.calls[0].payload.reason,'advisor-protocol')
-  assert.match(f.calls[0].system,/5 Whys 和最小区分实验/)
+  assert.match(f.calls[0].system,/能区分原因的小测试/)
   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private secret'))
 })
 test('ordinary conversation, disabled mode, inactive goal remain quiet; fallback only after real work',async()=>{

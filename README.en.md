@@ -1,9 +1,0 @@
-# Poteto Wish Coding for DSH
-
-An independent CrepuscularIRIS template inspired by Lauren (@poteto)’s public engineering prompts, as indexed by Leo. [Prompt sources](docs/AUTOPILOT.md) · [Routing vocabulary](docs/KEYWORDS.md)
-
-Poteto Wish Coding runs inside native DSH PTC. The Worker implements and verifies. Wish refines incoming intent. A decision-changing information gap can start an asynchronous source lookup. A new or materially revised native Goal triggers an acceptance contract. Goal recovery requires observed counterevidence. Visual polish requires a current artifact. Independent acceptance runs in a dedicated reviewer with scoped evidence tools. [Triggers and permissions](docs/AUTOPILOT.md)
-
-The **Wish advisors** conversation view (also available in the right sidebar) has a dedicated visual-polish filter and shows session-scoped calls, durations, status, proposals, cards and review findings. The main chat also places background calls after the actual triggering tool row; previews advice first, follows native Think folding, and keeps Request separately collapsed. Expand Request to inspect the recorded system prompt, task/Goal context, lens and attached card excerpts. Delivery status is not evidence of implementation; expired advice is reconsidered on a later regular call. No domain library is required: the built-in generic lens supports cold starts; explicitly registered Markdown cards can enrich a bound workspace. No private data or model credentials are bundled.
-
-See [installation and configuration](README.md), [domain interface](po06/META-SUPERVISOR.md) and [role model example](examples/profile.patch.yml). Use Node 22+ and npm pack --ignore-scripts, then install the archive via DSH's plugin manager. Run npm test for source regressions. Do not install this fork and upstream Wish Specializer together in the same profile.

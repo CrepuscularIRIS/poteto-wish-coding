@@ -95,7 +95,7 @@ test('unchanged capability/contribution authority stays historical; claim-policy
  const {required:_curRequired,...currentRest}=ADVISOR_PARAMETERS
  const {required:_hisRequired,...historicalRest}=historicalAdvisor.ADVISOR_PARAMETERS
  assert.deepEqual({...currentRest,properties},{...historicalRest,properties:historicalProperties});assert.ok(subjectPaths)
- assert.equal(currentQuestion.type,historicalQuestion.type);assert.match(currentQuestion.description,/SBAR/);assert.ok(_taskType.enum.includes('web_3d'))
+ assert.equal(currentQuestion.type,historicalQuestion.type);assert.match(currentQuestion.description,/需要决定什么/);assert.ok(_taskType.enum.includes('web_3d'))
  // GitHub #33A：这两个参数的**全部**消费方都在 delivery 分支内，非 delivery 下是纯 no-op。
  // 历史实现按硬错误拒掉整次调用（真机某会话 21 连败 0 成功），而 schema 的 enum 又把 8 个值全给 ⇒ 照 schema 选值必被拒。
  // 现在：enum 收紧到"delivery 里真正允许的维度"、描述写明 no-op 与拒绝理由；其余字段逐项与历史一致。

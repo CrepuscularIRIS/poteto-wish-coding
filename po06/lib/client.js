@@ -433,7 +433,7 @@ function holdBridgeRead(sessionId) {
       if(raw==='english-translation-incomplete')return L('翻译调用未完成，可以重试或按原文发送','Translation did not finish; retry or send the original')
       if (raw === 'unreachable') return L('连不上宿主服务（它可能刚重启）', 'Cannot reach the host service (it may have just restarted)')
       if (raw === 'bad-json-response') return L('服务返回的内容读不出来', 'The server response could not be parsed')
-      if (raw === 'pipeline-version-mismatch') return L('许愿特化器后端与界面版本不匹配。请使用配套版本重启 DSH 并刷新界面；原文已保留，仍可普通发送。', 'Wish Specializer backend/UI version mismatch. Restart DSH with matching versions and reload the UI; your original text is preserved and ordinary send is available.')
+      if (raw === 'pipeline-version-mismatch') return L('Poteto Wish 后端与界面版本不匹配。请使用配套版本重启 DSH 并刷新界面；原文已保留，仍可普通发送。', 'Wish Specializer backend/UI version mismatch. Restart DSH with matching versions and reload the UI; your original text is preserved and ordinary send is available.')
       if (raw === 'backup-unusable') return L('旧配置的备份不可用，这次没有写入', 'Backup of the old config was unusable, so nothing was written')
       if (raw === 'readback-unparsable') return L('写进去的设置读不回来，已中止', 'Written settings could not be read back; aborted')
       if (/^readback-mismatch:/.test(raw)) return L('写回校验不一致：' + briefly(raw.slice(17)), 'Read-back mismatch: ' + briefly(raw.slice(17)))
@@ -3405,7 +3405,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         dot.style.cssText = 'flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:' + OVS.acc
         const title = document.createElement('strong')
         title.style.cssText = 'font-size:15px;font-weight:700;letter-spacing:.2px'
-        title.textContent = L('许愿特化器', 'Wish Specializer')
+        title.textContent = 'Poteto Wish Coding'
         head.appendChild(dot); head.appendChild(title)
         const body = document.createElement('p')
         // 用户 2026-10-19：直击要害，别铺太多
@@ -4697,7 +4697,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         panelExit.mounted ? h('div', { ...themeAttrs(), 'data-po06': 'panel', 'data-po06-closing': panelExit.closing ? '1' : '0',
           style: { ...S.panel, ...(region ? { right: Math.max(0, Math.round(((typeof window !== 'undefined' && window.innerWidth) || 800) - region.right) + 16) + 'px', width: Math.min(420, Math.max(120, region.w - 32)) + 'px' } : null) } },
           h('div', { style: S.row },
-            h('strong', {}, L('许愿特化器','Wish Specializer')),
+            h('strong', {}, 'Poteto Wish Coding'),
             h('span', { style: S.muted }, (data && data.version) || ''),
             h('button', { style: { ...S.btn, marginLeft: 'auto' }, onClick: () => setOpen(false) }, L('关闭','Close')),
           ),
@@ -4851,7 +4851,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         h('div',{style:S.muted},[request.provider,request.model,request.reasoningEffort].filter(Boolean).join(' · ')+' · '+L('实际请求快照，敏感值已脱敏','Recorded request snapshot, sensitive values redacted')),
         block(L('系统 Prompt（本次实际发送）','System Prompt (actual request)'),request.system||'—','system'),
         h('details',{open:true,style:{borderTop:'1px solid '+T('line2'),padding:'3px 0'}},h('summary',{style:heading},L('任务输入与当前上下文','Task input and current context')),...fields.map(([k,v])=>h('div',{key:k,style:{margin:'7px 0'}},h('strong',{style:{color:T('fg3')}},fieldLabels[k]||k),h('div',{style:body},typeof v==='string'?v||'—':JSON.stringify(v,null,2))))),
-        p.domainLens?block('Lens · '+(request.lensName||L('未记录名称','Name not recorded')),p.domainLens,'lens'):h('div',{style:S.muted},L('本次未附带领域 Lens','No domain lens attached')),
+        p.domainLens?block(L('领域参考 · ','Domain guidance · ')+(request.lensName||L('未记录名称','Name not recorded')),p.domainLens,'lens'):h('div',{style:S.muted},L('本次没有附加领域参考','No domain guidance attached')),
         p.cachedDomainDimensions?block(L('当前会话积累的领域维度','Cached domain dimensions'),p.cachedDomainDimensions,'cached'):null,
         Array.isArray(p.domainCards)&&p.domainCards.length?h('details',{style:{borderTop:'1px solid '+T('line2'),padding:'3px 0'}},h('summary',{style:heading},L('实际发送的知识卡片','Attached knowledge cards')+' · '+p.domainCards.length),...p.domainCards.map((c,i)=>h('details',{key:c.id||i,style:{margin:'6px 0'}},h('summary',{style:heading},c.id+' · '+(c.path||'')),h('div',{style:S.muted},(c.complete===false?L('节选','Excerpt'):L('全文','Full text'))+(c.sha256?' · SHA-256 '+c.sha256:'')),h('div',{style:body},c.text||'')))):null)
     }
@@ -4870,7 +4870,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         return h('details',{'data-po06':'advisor-request',style:{marginTop:8}},h('summary',{style:{cursor:'pointer',color:T('fg3')}},'Request · '+L('历史调用未保存完整 Request','Full request was not recorded for this call')),q?h('div',{style:{whiteSpace:'pre-wrap',lineHeight:1.7,marginTop:6}},[...(q.todos||[]),...activity,...(q.recheck||[])].join('\n')):null)
       }
       return h('details',{'data-po06':'advisor-request',onToggle:e=>setOpen(e.currentTarget.open),style:{marginTop:8,padding:'6px 9px',border:'1px solid '+T('line2'),borderRadius:6}},
-        h('summary',{style:{cursor:'pointer',color:T('acc'),fontWeight:600}},'Request · '+L('实际输入 / System Prompt','Actual input / System Prompt')+(r.lensName?' · Lens: '+r.lensName:'')),
+        h('summary',{style:{cursor:'pointer',color:T('acc'),fontWeight:600}},'Request · '+L('实际输入 / System Prompt','Actual input / System Prompt')+(r.lensName?L(' · 领域参考：',' · Domain guidance: ')+r.lensName:'')),
         state.loading?h('div',{style:S.muted},L('读取实际请求…','Loading recorded request…')):null,
         state.error?h('div',{style:{...S.muted,color:T('warn')}},state.error):null,
         open&&state.request?h(RequestSnapshotView,{request:state.request}):null,
@@ -5271,7 +5271,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const isContribution = mode === 'develop_approach' || mode === 'improve_result'
       const lite=!!value?.reviewStatus||!value&&args.advisorRoute==='review'&&args.scope==='general'
       const liteLabel=({findings:L('发现问题','Findings'), 'no-findings':L('已检查范围无实质问题','No material findings in inspected scope'),incomplete:L('审查未完成','Incomplete review')})[value?.reviewStatus]
-      const title = (args.advisorRoute||run?.advisorRoute)==='polish'?L('顾问 · 成品打磨','Advisor · Visual polish'):lite ? 'Review · Lite' : mode === 'improve_result' ? L('顾问 · 产物拔高', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
+      const title = (args.advisorRoute||run?.advisorRoute)==='polish'?L('顾问 · 成品打磨','Advisor · Visual polish'):lite ? 'Review · Lite' : mode === 'improve_result' ? L('顾问 · 成品改进', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
       const isPartial = !!(value && (value.partial || (value.presentationMeta && value.presentationMeta.partial)))
       const meta = (value && value.presentationMeta) || null
       // ⚠ 两个概念必须分开（GitHub #30(b)）：
@@ -5396,7 +5396,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
             : advisorReason((value && (value.reason || value.cut)) || (run && run.reason) || ''))),
           report && typeof report.contribution==='string' && report.contribution ? h('pre', { 'data-po06-advisor-contribution': true, style: { ...textStyle, marginTop:'12px', color:T('fg2') } }, report.contribution) : null,
           report && Array.isArray(report.assumptions) && report.assumptions.length ? h('div', { 'data-po06-advisor-assumptions':true, style:{marginTop:'10px',color:T('fg3')} }, L('待核对的前提', 'Assumptions to check'), h('ul',{style:{paddingLeft:'18px'}},report.assumptions.map((x,i)=>h('li',{key:i},String(x))))) : null,
-          isContribution ? h('p',{style:{marginTop:'10px',fontSize:'11px',color:T('fg3')}},mode === 'improve_result' ? L('这是产物拔高建议；落实后比较新旧成果，无实质增益则保留当前。不是验收结果。','Result improvement advice: compare actual old/new results and keep current without a real gain. Not acceptance.') : L('这是独立解题建议，可采纳、修改或反驳；不是验收结果。','Independent solution advice; evaluate, adapt or challenge it. This is not an acceptance verdict.')) : null,
+          isContribution ? h('p',{style:{marginTop:'10px',fontSize:'11px',color:T('fg3')}},mode === 'improve_result' ? L('这是对当前成品的改进建议；落实后比较新旧成果，无实质增益则保留当前。不是验收结果。','Result improvement advice: compare actual old/new results and keep current without a real gain. Not acceptance.') : L('这是独立解题建议，可采纳、修改或反驳；不是验收结果。','Independent solution advice; evaluate, adapt or challenge it. This is not an acceptance verdict.')) : null,
           draftReply ? h('span', { style: { fontSize: '11px', color: T('fg3') } }, L('答复生成中，尚未完成校验', 'Reply streaming; validation pending')) : null,
           report && report.findings.length ? h('ul', { style: { paddingLeft: '18px', margin: '12px 0' } }, report.findings.map((finding, i) => h('li', { key: i, style: { margin: '7px 0', color: T('fg2') } }, finding.text, refs(finding.evidenceRefs)))) : null,
           report ? h('div', { style: { marginTop: '12px', color: T('fg2') } },

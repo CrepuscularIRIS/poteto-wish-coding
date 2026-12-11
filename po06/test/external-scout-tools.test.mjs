@@ -28,12 +28,12 @@ import { ADVISOR_PARAMETERS } from '../lib/advisor.js'
 
 test('budgets and protocol rules are relaxed and fused with intent-scout', () => {
   assert.equal(OPTIMIZER_OUTPUT_BUDGET_TOKENS, 8000)
-  assert.equal(OPTIMIZER_PROMPT_REVISION, 'poteto-wish-1')
+  assert.equal(OPTIMIZER_PROMPT_REVISION, 'poteto-wish-2')
   assert.equal(LOOP_DEFAULT_ROUNDS, 6)
   assert.equal(LOOP_HARD_MAX_ROUNDS, 12)
   assert.equal(LOOP_BUDGET_MS, 150000)
   assert.equal(MAX_RESULT_CHARS, 8000)
-  assert.ok(OPTIMIZER_CORE.zh.includes('三层意图对齐漏斗'))
+  assert.ok(OPTIMIZER_CORE.zh.includes('能用只读工具查清的自己查'))
   assert.ok(OPTIMIZER_CORE.zh.includes('GPL/AGPL/SSPL'))
   assert.ok(OPTIMIZER_CORE.zh.includes('最强反例'))
   assert.ok(TOOL_SCHEMAS.some((t) => t.name === 'github_search'))

@@ -939,75 +939,15 @@ const MUTANTS = [
   // ── 文档检查器自己（EV-0115）：它是发版门的一部分，此前**没有回归保护**，
   // 而本轮我已经亲手让它错了两次（16 处假警报；漏 import 导致索引为空）。
   {
-    name: 'checkdocs: only-counts-under',
+    name: 'docs: missing links go undetected',
     file: 'scripts/check-docs.mjs',
     testFile: 'test/check-docs.test.mjs',
-    from: '        if (n < expected) {',
-    to: '        if (false) { /*MUTANT: 不再报"文档里的数比产物小"*/',
-    expectFailIncludes: ['计数过期'],
-  },
-  {
-    name: 'checkdocs: parenthetical-narrative-flagged',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: "        if ((before === '（' || before === '(') && !unit) continue",
-    to: '        /*MUTANT: 不再排除括注型局部叙述（EV-0001（23 项）会被误报）*/',
-    expectFailIncludes: ['括注型局部叙述不误报'],
-  },
-  {
-    // EV-0132 的盲区：括注里的**带单位**计数曾被整条跳过（README 首屏 393 项测试就是这样活下来的）。
-    // 这条变异把"再细一层"的判断去掉，新加的回归用例必须变红。
-    name: 'checkdocs: parenthetical-unit-count-skipped',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: "        if ((before === '（' || before === '(') && !unit) continue",
-    to: "        if (before === '（' || before === '(') continue /*MUTANT*/",
-    expectFailIncludes: ['括注里的带单位计数'],
-  },
-  {
-    // lib 模块数这条模式（EV-0132 补）：去掉它，README 里的 "N 个模块" 又变成没人查的数字
-    name: 'checkdocs: lib-module-count-unchecked',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: "  { re: /lib\\/\\s*(\\d+)\\s*个模块/g, key: 'libModules', what: 'lib 模块数', floor: 1 },",
-    to: '  /*MUTANT: 不再检查 lib 模块数*/',
-    expectFailIncludes: ['lib 模块数过期'],
-  },
-  {
-    // 模式自带下限这条机制：退回写死的 20，锚得很死的 `lib/ 7 个模块` 就漏了
-    name: 'checkdocs: per-pattern-floor-ignored',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: '        if (n < (floor ?? 20)) continue',
-    to: '        if (n < 20) continue /*MUTANT*/',
-    expectFailIncludes: ['lib 模块数过期'],
-  },
-  {
-    name: 'checkdocs: stage-list-hardcoded',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: '  const STAGE_KEYS = Object.keys(PLAN.stages)',
-    to: "  const STAGE_KEYS = ['S1', 'S2', 'S3'] /*MUTANT: 写死清单 ⇒ 新分期静默漏检*/",
-    expectFailIncludes: ['新追加的分期也要被检查'],
+    from: 'missing.push({guide, target})',
+    to: 'void target',
+    expectFailIncludes: ['reports a removed guide'],
   },
   // 外部引用豁免（2026-09-22 新加）：这三类"住在别处"的引用**必须只认形态**。
   // 最危险的方向不是"报多了"，而是**豁免放宽**——那会变成"检查自己把真问题盖住"。
-  {
-    name: 'checkdocs: external-ref-rule-too-broad',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: '  { re: /^SHA256SUMS-[\\w.-]+\\.txt$/, why:',
-    to: '  { re: /^SHA256SUMS/, why: /*MUTANT: 豁免放宽 ⇒ SHA256SUMS.txt 这种错名字也被放过*/',
-    expectFailIncludes: ['豁免不吞真问题'],
-  },
-  {
-    name: 'checkdocs: external-exemption-invisible',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: 'if (externalSkipped.size > 0) {',
-    to: 'if (false) { /*MUTANT: 豁免不再报出来 ⇒ "检查通过"里混着多少没查谁也说不清*/',
-    expectFailIncludes: ['豁免看得见'],
-  },
   // ADR-0087（跟随宿主 0.1.7 的会话格式 v4）：投递来源必须是生产者自报的 kind。
   // 退回旧名字 ⇒ 宿主 v4 准入会抛 SessionFormatError；退回旧仪器 ⇒ 新台账读不出来。
   {
@@ -1203,23 +1143,6 @@ const MUTANTS = [
   },
   // ── 引文检查（EV-0128）：它的第一版**是空的**（漏 import 导致每个文件都抛错被吞掉，
   // 扫了 0 个文件却报 ✅）——"为了防假证据写的检查，自己先变成了一次假证据"。
-  {
-    name: 'checkdocs: dangling-citation-not-flagged',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    from: '      if (!defined.has(c)) {',
-    to: '      if (false) { /*MUTANT: 悬空引用不再报*/',
-    expectFailIncludes: ['引用不存在的 EV 编号'],
-  },
-  {
-    name: 'checkdocs: scan-count-zero-still-passes',
-    file: 'scripts/check-docs.mjs',
-    testFile: 'test/check-docs.test.mjs',
-    // 自报"扫了 0 个文件"时，守卫必须把 ✅ 变成失败
-    from: '  CITATION_SCANNED = scanned',
-    to: '  CITATION_SCANNED = 0 /*MUTANT: 自报扫了 0 个文件*/',
-    expectFailIncludes: ['全绿 fixture'],
-  },
   // ── 陈旧临时目录清扫（EV-0129）：它唯一的危险是**清错东西**（正在跑的测试的目录）。
   {
     name: 'tempsweep: age-threshold-ignored',

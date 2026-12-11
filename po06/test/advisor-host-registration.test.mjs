@@ -86,12 +86,10 @@ test('installed adviser tool routes normalized tasks independently of the explai
   await consult({entry:'understand',taskType:'long_horizon'})
   assert.deepEqual(calls.map(({provider,model,reasoningEffort})=>({provider,model,reasoningEffort})),
    ['fast-advisor','fast-advisor','fast-advisor'].map(model=>({provider:'fixture-provider',model,reasoningEffort:'high'})))
-  assert.match(calls[0].system,/NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST/)
-  assert.doesNotMatch(calls[0].system,/## Task Right-Sizing/)
-  assert.doesNotMatch(calls[1].system,/NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST/)
-  assert.doesNotMatch(calls[1].system,/## Task Right-Sizing/)
+  assert.match(calls[0].system,/Reproduce the reported behavior/)
+  assert.doesNotMatch(calls[1].system,/Reproduce the reported behavior/)
   const interpreter=await mod.buildInterpreterSystem({home,toolsEnabled:true})
-  assert.doesNotMatch(interpreter,/NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST|The best code is the code never written/)
+  assert.doesNotMatch(interpreter,/Reproduce the reported behavior|Compare the observed result with the original request/)
   assert.ok(!defs.has('review_task'))
   session.header={cwd:home}
   // Replaying the old stage requests must never start a model or open a stage loop.
@@ -126,9 +124,9 @@ test('installed adviser tool routes normalized tasks independently of the explai
    assert.equal(child.agentOptions.model,'code-auditor')
    assert.equal(child.agentPreset,'standard')
    assert.match(child.childId,/^session-wish-review-[a-f0-9-]+$/)
-   assert.match(child.prompt[0].text,/NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE/)
-   assert.match(child.prompt[0].text,/scope → find → challenge → report/)
-   assert.match(child.prompt[0].text,/never edit files/)
+   assert.match(child.prompt[0].text,/Compare the observed result with the original request/)
+   assert.match(child.prompt[0].text,/give the location, the input or action that triggers it/)
+   assert.match(child.prompt[0].text,/Worker owns changes and retesting/)
    assert.equal(child.agentOptions.reasoningEffort,'medium')
    assert.doesNotMatch(child.prompt[0].text,/Codex rubric|六态|21 项/)
    assert.ok(child.prompt.some(block=>block.type==='image' && block.attachment.id==='fixture-image'))

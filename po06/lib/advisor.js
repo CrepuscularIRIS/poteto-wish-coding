@@ -124,7 +124,7 @@ export const ADVISOR_PARAMETERS = {
     requiredScopes: { type: 'array', items: { type: 'string', enum: DELIVERY_ITEM_SCOPES }, description: '仅 scope="delivery" 时有效；本任务确实需要覆盖的维度（不可含 general/delivery）；在其它 scope 下是 no-op，不再拒整次调用。取值非法或超8项时返回 invalid-required-scopes 并附正确用法。' },
     requiredReviews: { type: 'array', description: '仅 scope="delivery" 时有效；必须核对的具体 scope+focus 清单，最多12项；类别通过不能替代这些具体对象通过。在其它 scope 下是 no-op，不再拒整次调用。', items: { type: 'object', additionalProperties: false, required: ['scope','focus'], properties: { scope: { type: 'string', enum: DELIVERY_ITEM_SCOPES }, focus: { type: 'string' } } } },
     evidenceRefs: { type: 'array', items: { type: 'string' }, description: '可选：前次工具返回的E编号，最多12条；专项只选相关记录。不知道编号时直接附原始验证日志。' },
-    question: { type: 'string', description: '唯一必填：极简 SBAR（现状、背景、判断、请求），原话/近期证据/未结账自动附入；不必重复填其它字段。' },
+    question: { type: 'string', description: '说明现在需要决定什么。插件会附上用户原话和近期证据。' },
     hypothesis: { type: 'string', description: '解题、改进或诊断时可附当前候选方法/假设；顾问独立判断，不作为事实或要求。' },
     currentResult: { type: 'string', description: '仅improve_result：当前实际产物正文或片段（不是自评，最多48000字符，超出发送预算如实标截断）；文件或截图也可通过files/images提供。' },
     subjectPaths: {type:'array',items:{type:'string'},description:'可选：本次实际成果的相对路径（最多8份），只绑定版本不新增验收目标；源码/截图之外的真实目标可据此防止复核旧版本。'},
@@ -1177,7 +1177,7 @@ export function registerAdvisorTool(scope, execute) {
       const lines = ['判断：' + (m.decision ? m.decision + ' · ' : '') + head, '结论：' + String(m.summary || '')]
       if(m.independentInspection)lines.push('独立调查：'+m.independentInspection.toolCalls+' 次工具调用，'+m.independentInspection.successfulReads+' 次实际源码读取。')
       if(m.goalAssessment)lines.push(m.goalAssessment.ready?'Goal 收尾建议：证据支持完成，待主模型核实。':'Goal 收尾建议：未确认完整完成。')
-      for (const [label, items] of [['约束',m.constraints],['默认值',m.defaults],['DoD',m.dod]]) if (items?.length) lines.push(label+'：\n'+items.map(x=>'· '+x).join('\n'))
+      for (const [label, items] of [['约束',m.constraints],['默认值',m.defaults],['验收条件',m.dod]]) if (items?.length) lines.push(label+'：\n'+items.map(x=>'· '+x).join('\n'))
       if(m.contribution)lines.push('解题贡献：\n'+m.contribution)
       if(m.assumptions?.length)lines.push('待核对的前提：\n'+m.assumptions.map(x=>'· '+x).join('\n'))
       if(m.mode==='develop_approach')lines.push('这份建议不是验收通过；依据当前事实判断是否采纳。')

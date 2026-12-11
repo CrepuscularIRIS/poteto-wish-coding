@@ -217,7 +217,7 @@ if (problems.length === 0) {
     say('dsh plugin --profile ' + PROFILE + ' add <tgz>')
     say('node ' + join(REPO, 'scripts', 'check-install.mjs') + ' --profile ' + PROFILE + ' --expect-version <版本>')
     say('```')
-    say('细节见 `po06/README.md` 的「30 秒：装上、启用、关掉」。')
+    say('安装步骤见 https://github.com/CrepuscularIRIS/poteto-wish-coding#readme')
   }
 }
 if (warnings.length > 0) {

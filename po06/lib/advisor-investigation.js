@@ -1,11 +1,16 @@
 // Independent reviewer/investigator tool: local source evidence, never a shell.
-import { spawnSync } from 'node:child_process'
+import { spawnSync, execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { resolveInsideRoot, executeReadOnlyTool } from './read-tools.js'
-import { realpathSync } from 'node:fs'
-import { relative, isAbsolute } from 'node:path'
+import { realpathSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { relative, isAbsolute, normalize, join } from 'node:path'
 
 export const INSPECT_TOOL = 'review_inspect'
 export const INSPECT_LIMIT = 32
+export const FULL_INSPECT_LIMIT = 160
+export const PROBE_TOOL = 'review_probe'
+export const PROBE_LIMIT = 12
+const inspectionLimit=run=>run.depth==='full'?FULL_INSPECT_LIMIT:INSPECT_LIMIT
 const OPS = ['read','glob','grep','git_status','git_log','git_diff']
 const privatePath = path => typeof path === 'string' && path.split(/[\\/]/).some(part =>
   /^(?:\.git|\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|credentials(?:\..*)?|secrets?(?:\..*)?|id_rsa|id_ed25519)$/i.test(part))
@@ -51,7 +56,7 @@ function gitEvidence(root,args) {
 export function inspectIndependent(run,args) {
   args=args||{}
   if(!run?.root || !run.enabled)return reject('Independent local evidence is unavailable.')
-  if(run.trace.length>=INSPECT_LIMIT)return reject('Inspection budget reached; report the evidence and gaps.')
+  if((run.trace.length-run.trace.filter(r=>r.tool===PROBE_TOOL).length)>=inspectionLimit(run))return reject('Inspection budget reached; report the evidence and gaps.')
   const op=args?.operation
   let result
   if(!OPS.includes(op))result=reject('Unsupported inspection operation.')
@@ -66,5 +71,75 @@ export function inspectIndependent(run,args) {
     resultLines:String(result.text||'').split('\n').length,evidence:result.evidence||null}
   run.trace.push(row)
   run.onEvent?.({kind:'tool',tool:op,target:args.path||args.pattern||op,ok:row.ok})
-  return {ok:row.ok,text:result.text,...(row.resultAvailable?{evidenceRef:result.evidence.ref,sha256:result.evidence.sha256}:{}),remaining:INSPECT_LIMIT-run.trace.length}
+  return {ok:row.ok,text:result.text,...(row.resultAvailable?{evidenceRef:result.evidence.ref,sha256:result.evidence.sha256}:{}),remaining:inspectionLimit(run)-(run.trace.length-run.trace.filter(r=>r.tool===PROBE_TOOL).length)}
+}
+
+// A reviewer may author a diagnostic program and run it, but never modify the
+// Worker's source. Each probe gets a fresh scratch filesystem and no network.
+// No unsandboxed fallback, including on hosts without bubblewrap.
+export const PROBE_PARAMETERS={
+ type:'object',additionalProperties:false,required:['description','script'],
+ properties:{inputs:{type:'array',maxItems:96,items:{type:'string'},description:'Additional project files required by the program, relative paths. Previously inspected files are included.'},surface:{type:'string',enum:['code','browser','desktop'],description:'GUI uses a private virtual display and the configured stdio computer-use MCP binary. Browser executable is /opt/google/chrome/chrome. No host desktop or external network.'},description:{type:'string',description:'Specific behavior or requirement under test.'},
+ script:{type:'string',description:'Bash script, run from /workspace (read-only). Write temporary programs into /scratch, e.g. via a heredoc. No project writes.'}}
+}
+const MARKER='__WISH_REVIEW_PROBE_STARTED__\n'
+function probeMounts(run,probe){
+ const args=['--unshare-all','--die-with-parent','--new-session','--clearenv','--proc','/proc','--dev','/dev','--tmpfs','/tmp','--tmpfs','/scratch','--tmpfs','/workspace']
+ for(const path of ['/usr','/bin','/lib','/lib64','/etc/ld.so.cache','/etc/localtime'])args.push('--ro-bind-try',path,path)
+ const inputs=probe.inputs??[]
+ if(!Array.isArray(inputs)||inputs.length>96)throw new Error('invalid-probe-inputs')
+ const files=new Set([...run.trace.filter(r=>r.resultAvailable&&r.evidence?.path).map(r=>r.evidence.path),...inputs])
+ for(const name of files){
+   const path=resolveInsideRoot(run.root,name)
+   if(!path||typeof name!=='string'||normalize(name)!==name||privatePath(name)||!statSync(path).isFile())throw new Error('unsafe-or-missing-probe-input')
+   args.push('--ro-bind',realpathSync(path),'/workspace/'+name)
+ }
+ args.push('--remount-ro','/workspace','--setenv','PATH','/usr/local/bin:/usr/bin:/bin','--setenv','HOME','/scratch','--setenv','TMPDIR','/scratch','--setenv','PYTHONDONTWRITEBYTECODE','1','--setenv','PYTEST_ADDOPTS','-p no:cacheprovider','--chdir','/workspace')
+ const prefix=[]
+ let setup=''
+ if(probe.surface&&probe.surface!=='code'){
+   const cfg=run.ui
+   if(!['browser','desktop'].includes(probe.surface)||!cfg?.binary||!isAbsolute(cfg.binary)||!/^[a-f0-9]{64}$/.test(cfg.sha256||'')||createHash('sha256').update(readFileSync(cfg.binary)).digest('hex')!==cfg.sha256)throw new Error('ui-runtime-unavailable-or-hash-mismatch')
+   args.push('--dir','/dev/shm','--setenv','GDK_BACKEND','x11','--setenv','GTK_A11Y','always','--setenv','NO_AT_BRIDGE','0','--setenv','XDG_SESSION_TYPE','x11','--ro-bind',realpathSync(cfg.binary),'/opt/autopilot/computer-use-linux','--setenv','AUTOPILOT_COMPUTER_USE','/opt/autopilot/computer-use-linux','--dir','/run/user','--setenv','XDG_RUNTIME_DIR','/scratch/runtime')
+   for(const path of ['/etc/fonts','/etc/passwd','/etc/group','/etc/alternatives/awk','/etc/dbus-1','/etc/machine-id','/etc/X11','/var/lib/xkb'])args.push('--ro-bind-try',path,path)
+   if(probe.surface==='browser')args.push('--ro-bind','/opt/google/chrome','/opt/google/chrome')
+   setup="gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null || exit 125; "
+   prefix.push('/usr/bin/xvfb-run','-a','-s','-screen 0 1280x960x24 -extension GLX','-e','/scratch/xvfb.log','/usr/bin/dbus-run-session','--')
+ }
+ return [...args,'--','/bin/bash','-c','set -eu; mkdir -p -m 700 /scratch/runtime; mkdir -p /tmp/.X11-unix; '+ 'exec "$@"','probe',...prefix,'/bin/bash','-c',setup+'printf "%s\n" __WISH_REVIEW_PROBE_STARTED__; /bin/bash -c "$1"; rc=$?; f=/scratch/acceptance.png; if test -f "$f" && test "$(stat -c %s "$f")" -le 524288; then printf "\n__AUTOPILOT_IMAGE__"; base64 -w0 "$f"; fi; exit "$rc"','review-probe']
+}
+const probeImageAllowed=args=>['desktop','browser'].includes(args.surface)
+export async function runIndependentProbe(run,args,{signal}={}){
+ if(!run?.enabled||run.depth!=='full'||!run.root)return reject('Only the active full Goal reviewer can execute probes.')
+ if(typeof args?.description!=='string'||!args.description.trim()||typeof args?.script!=='string'||!args.script.trim()||args.script.length>16000)return reject('Provide a specific description and a bounded verification script.')
+ const attempts=run.trace.filter(r=>r.tool===PROBE_TOOL).length
+ if(attempts>=PROBE_LIMIT||run.probeRunning)return reject('Probe budget or concurrency limit reached.')
+ const ref='probe:'+(attempts+1),started=Date.now()
+ run.probeRunning=true
+ let result
+ const heartbeat=setInterval(()=>run.onActivity?.(),10000);heartbeat.unref?.()
+ try{
+   const command=probeMounts(run,args)
+   result=await new Promise(resolve=>execFile('/usr/bin/bwrap',[...command,args.script],{encoding:'utf8',timeout:120000,maxBuffer:1024*1024,signal},(error,stdout,stderr)=>{
+     const [output,png]=String(stdout).split('\n__AUTOPILOT_IMAGE__')
+     const offset=output.indexOf(MARKER),launched=offset>=0
+     const body=launched?output.slice(offset+MARKER.length):output
+     const exitCode=launched?(error?typeof error.code==='number'?error.code:null:0):null
+     resolve({launched,exitCode,image:png||null,stdout:body.slice(0,24000),stderr:String(stderr).slice(0,12000),...(!launched||exitCode===null?{reason:error?.code||'sandbox-unavailable'}:{})})
+   }))
+ }catch(error){result={launched:false,exitCode:null,stdout:'',stderr:String(error.message),reason:'sandbox-unavailable'}}
+ finally{clearInterval(heartbeat);run.probeRunning=false}
+ const encoded=result.image;delete result.image
+ let attachment
+ if(encoded&&probeImageAllowed(args)&&run.attachments){
+   const data=Buffer.from(encoded,'base64')
+   if(data.length<=524288&&data.subarray(0,8).toString('hex')==='89504e470d0a1a0a'){
+     try{attachment=await run.attachments.saveImage({data,mediaType:'image/png',name:'acceptance.png'})}catch{}
+   }
+ }
+ const completed=result.launched&&Number.isInteger(result.exitCode)
+ const receipt={ref,surface:args.surface||'code',scriptSha256:createHash('sha256').update(args.script).digest('hex'),description:args.description.slice(0,500),...result,completed,ms:Date.now()-started}
+ run.trace.push({tool:PROBE_TOOL,args:{description:receipt.description,scriptSha256:receipt.scriptSha256},ok:completed,resultAvailable:completed,evidence:null,probe:{...receipt,stdout:receipt.stdout.slice(0,2500),stderr:receipt.stderr.slice(0,2500)}})
+ run.onEvent?.({kind:'tool',tool:PROBE_TOOL,target:receipt.description,ok:completed&&receipt.exitCode===0,ms:receipt.ms})
+ return {ok:completed,...receipt,...(attachment?{attachment}:{}),remaining:PROBE_LIMIT-attempts-1}
 }

@@ -32,6 +32,11 @@ test('installed adviser tool routes normalized tasks independently of the explai
   const report=investigation?{verdict:'change',summary:'Root cause investigation',findings:[{text:'The main element is present',evidenceRefs:refs}],checks:[],nextStep:'Test the hypothesis',stopCondition:'Evidence resolves hypothesis'}:
     {status:'complete',summary:'Fixture checked.',findings:[],limitations:[]}
   if(!investigation&&JSON.parse(packet).nativeGoal)report.findings=[{text:'Important · page.html:1 · actual failure scenario',evidenceRefs:refs}]
+  if(!investigation&&JSON.parse(packet).nativeGoal&&performReads){
+    assert.equal(guards[0]({name:'review_probe',agent:child}),undefined)
+    const probe=await defs.get('review_probe').execute({description:'Check real project markup',script:'grep -q "<main>" /workspace/page.html'},{agent:child})
+    if(probe.completed)report.coverage=[{criterion:'Main element',status:'verified',evidenceRefs:['read:page.html',probe.ref]}]
+  }
   changeGoalDuringReview?.()
   return {result:Promise.resolve({stopReason,output:[{type:'text',text:JSON.stringify(report)}]}),dispose:async()=>{}}
  }}
@@ -143,7 +148,9 @@ test('installed adviser tool routes normalized tasks independently of the explai
   session.append('user/message',{source:{kind:'goal',goalId:goal.id,revision:1,round:1},content:[{type:'text',text:'Continue native goal.'}]})
   const actual=await consult(request)
   assert.equal(actual.model,'fixture-provider/code-auditor',JSON.stringify(actual))
-  assert.equal(actual.reviewStatus,'findings',JSON.stringify(actual))
+  assert.equal(actual.reviewDepth,'full')
+  const locallySupported=actual.independentInspection.probes.some(p=>p.exitCode===0)
+  assert.equal(actual.reviewStatus,locallySupported?'findings':'incomplete',JSON.stringify(actual))
   assert.equal(actual.reviewPassed,false)
   assert.equal(actual.independentInspection.successfulReads,1)
   assert.equal(actual.goalAssessment,undefined)

@@ -1,3 +1,5 @@
+> **1.0 PTC** 的正式触发与权限见 [Autopilot](../docs/AUTOPILOT.md)。下文保留旧调度说明与仍可使用的领域库接口。
+
 # Asynchronous collaboration
 
 - Wish: pre-send alignment (two tool rounds in native PTC with the sidecar enabled), separate original user input and suggestions.

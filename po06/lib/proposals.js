@@ -142,13 +142,13 @@ export function createProposalStore({path,now=Date.now,write,read}={}) {
   const inScope=(scope,r)=>r.sessionId===scope.sessionId&&(scope.goalId?r.goalId===scope.goalId:!r.goalId&&r.requestId===scope.requestId)
   const current=scope=>list(scope.sessionId).filter(r=>inScope(scope,r))
   function add(scope,item,{revisit=[]}={}) {
-    const prior=current(scope).filter(r=>sameTopic(r.topic,item.topic))
+    const prior=current(scope).filter(r=>sameTopic(r.topic,item.topic)&&(!item.triggerKey||r.triggerKey===item.triggerKey||r.status==='rejected'))
     // Only an explicitly reviewed expired original may be replaced once. Keep the old record.
     const old=item.action==='do'&&item.role==='flash'?prior.find(r=>revisit.includes(r.id)&&r.action==='do'&&r.role==='flash'&&r.status==='expired'&&!r.recheckedAt&&!r.revisitedFrom&&r.revision===scope.revision&&r.requestId===scope.requestId&&normalizeTopic(r.text)!==normalizeTopic(item.text)):null
     // Same-topic repetition stays suppressed; an actual new review lead or an
     // elaboration at a different severity must not silently disappear.
     if(prior.some(r=>r.status==='rejected'||r.action===item.action&&r!==old)||prior.length&&item.action==='mention'||item.action==='do'&&prior.some(r=>r.action==='propose'&&r.status!=='accepted'))return null
-    const record={...scope,action:item.action,topic:item.topic,text:item.text,role:item.role,id:proposalId(scope,item.topic,old?'do:recheck:'+old.id:item.action),...(old?{revisitedFrom:old.id}:{}),status:item.action==='note'?'review-lead':'pending',time:now()}
+    const record={...scope,...(item.triggerKey?{triggerKey:item.triggerKey}:{}),action:item.action,topic:item.topic,text:item.text,role:item.role,id:proposalId(scope,item.topic,old?'do:recheck:'+old.id:item.action+(item.triggerKey||'')),...(old?{revisitedFrom:old.id}:{}),status:item.action==='note'?'review-lead':'pending',time:now()}
     append({type:'proposal',item:record})
     return record
   }

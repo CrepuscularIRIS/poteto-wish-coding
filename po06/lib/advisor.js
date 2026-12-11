@@ -112,8 +112,10 @@ export const ADVISOR_PARAMETERS = {
   required: ['question'],
   properties: {
     entry: { type: 'string', enum: ADVISOR_ENTRIES, description: '可选，默认 understand（Plan 前意图对齐与细化）；improve=质量校准；rework=连续失败诊断；verify=仅最终独立代码审查；普通核验主会话直接做。' },
+    recheckOf:{type:'string',description:'Receipt ID for a targeted recheck after a fix. Pass changed, previously inspected files in subjectPaths.'},
+    acceptanceSurface:{type:'string',enum:['code','browser','desktop'],description:'For independent UI acceptance choose the actual user surface.'},
     taskType: { type: 'string', enum: ['general','web_3d','visual','multimodal','long_horizon'], description: '整个长程 Goal 的规划选 long_horizon（Advisor）；旧整体终验 entry=verify 兼容一次 Reviewer 终审，不用于中途检查。旧 web_3d/visual/multimodal 兼容普通任务，实际图证交 Worker。其余省略/general（Advisor）。' },
-    advisorRoute: { type: 'string', enum: ['default', 'architecture', 'review','investigate'], description: '通常省略；旧 architecture 兼容为默认 Advisor，按 taskType 路由。review + scope=general 且无阶段编号只在全局交付前派一次原生 Review Lite 子代理，自动加载方法论，只报告有证据的问题，不修复、不做验收清单；investigate 仅复杂故障/根因不明/恢复路线难选时调用 K3.1 Pro 独立调查（entry=rework 或 understand）。阶段和 Goal 实证由 Worker 主会话核对，不额外调用。' },
+    advisorRoute: { type: 'string', enum: ['default', 'architecture', 'review','investigate','polish'], description: '已有网页、Blender 或渲染成品需改善观感，用 polish + entry=improve，通过 images 附 runtime-capture 或 software-preview。通常省略；旧 architecture 兼容为默认 Advisor，按 taskType 路由。review + scope=general 且无阶段编号只在全局交付前派一次原生独立审查子代理（活跃 Goal 自动 Full，非 Goal Lite），自动加载方法论，只报告有证据的问题；Goal 独立运行验证程序并覆盖全部实质目标，不修复；investigate 仅复杂故障/根因不明/恢复路线难选时调用 Goal Advisor 独立调查（entry=rework 或 understand）。阶段和 Goal 实证由 Worker 主会话核对，不额外调用。' },
     mode: { type: 'string', enum: ADVISOR_MODES, description: 'develop_approach在关键方案确定前给方向性要求（往上抬，不是小修小补）；improve_result针对实际产物指出最该抬的一处并给方向，也可保留当前版本；diagnose_failure诊断试错；review_result核验成果。方向与质量建议不计入验收通过。' },
     taskId: {type:'string',description:'旧版历史阶段参数，默认不再使用。'},
     stageId: {type:'string',description:'旧版历史阶段参数，默认不再使用。'},
@@ -547,7 +549,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
       const detail = typeof scopeProblem === 'object' && scopeProblem ? scopeProblem.detail : null
       return { ok: false, reason: code, ...(detail ? { detail } : {}) }
     }
-    const goalConsult = args.taskType === 'long_horizon' && !['review','investigate'].includes(args.advisorRoute) && !stageSpec
+    const goalConsult = args.taskType === 'long_horizon' && !['review','investigate','polish'].includes(args.advisorRoute) && !stageSpec
     const goalReview = goalConsult && args.mode === 'review_result'
     if (goalReview && args.scope && args.scope !== 'general') return { ok:false, reason:'goal-review-requires-general' }
     const policy = scopePolicy(args)
@@ -575,7 +577,8 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
     let requestId = null
     let reviewRevision = null
     let coverageState = null
-    let finalReview = false, liteReview=false, selectedModel = null, toolFallbackReason = ''
+    let saveReview=null
+    let finalReview = false, liteReview=false, fullGoalReview=false, selectedModel = null, toolFallbackReason = ''
     let observedContribution = null, contributionComparison = null, declaredSubjects=[], goalContext=null
     let reviewRoot = null, reviewReadEnabled = false, stageAttempt = null, runtimeEnglish=false
     const ui = (method, value) => { try { return progress?.[method]?.(uiRunId, value) } catch { return null } }
@@ -599,9 +602,11 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           ...(runtime?.note ? { note: runtime.note } : {}) }
         finalReview = runtime.finalReview === true
         liteReview=runtime.liteReview===true
+        fullGoalReview=runtime.fullGoalReview===true
+        saveReview=runtime.saveReview
         selectedModel = runtime.cfg.provider + '/' + runtime.cfg.model
         reviewRoot = runtime.cwd; reviewReadEnabled = runtime.readTools === true;runtimeEnglish=runtime.englishMode===true
-        ui('patch', { stage: 'evidence', model: runtime.cfg.provider + '/' + runtime.cfg.model, effort: runtime.cfg.reasoningEffort || null })
+        ui('patch', { stage: 'evidence', model: runtime.cfg.provider + '/' + runtime.cfg.model, effort: runtime.cfg.reasoningEffort || null, ...(runtime.finalReview?{reviewDepth:fullGoalReview?'full':'lite'}:{}) })
         let events
         try { events = session.snapshotEvents() } catch { return { ok: false, reason: 'session-events-unavailable' } }
         const currentTask = taskContext(session)
@@ -645,6 +650,10 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
         for (const row of bundle.materials) ui('event', { kind: 'tool', round: 0, tool: row.kind === 'image' ? 'image' : 'read', target: row.path, ok: row.sent })
         for (const id of bundle.evidenceIds) ids.add(id)
         for (const id of bundle.resultIds) resultIds.add(id)
+        if (args.advisorRoute === 'polish' && !bundle.materials.some(row =>
+          row.kind === 'image' && row.sent && ['runtime-capture','software-preview'].includes(row.evidenceType)))
+          return {ok:false, reason:'polish-preview-required', materials:materialRows,
+            note:'Attach a current project screenshot or rendered frame in images with evidenceType runtime-capture or software-preview.'}
         if (goalReview && resultIds.size === 0) return { ok:false, reason:'goal-review-evidence-required', note:'Attach actual evidence for the whole native Goal; a progress narrative alone cannot establish completion.' }
         if (finalReview && !runtime.independentRun && resultIds.size === 0) return { ok:false, reason:'final-review-evidence-required',
           note:'附当前 diff、相关源码、测试日志、必要截图或有效证据编号，再发起全局审查。' }
@@ -669,6 +678,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           ...(previous.context ? {comparisonContext:previous.context} : {}),
           workspace: runtime.cwd || null,
           taskContext: currentTask,
+          ...(fullGoalReview?{originalGoalObjective:events.find(e=>e.type==='goal/change'&&e.data?.goal?.id===goalContext?.id)?.data?.goal?.objective||goalContext?.objective}:{}),
           ...(goalConsult ? { nativeGoal: goalContext, goalConsultation: goalReview ? 'completion' : 'planning-or-replanning' } : runtime.independentRun ? {nativeGoal:goalContext,independentInvestigation:runtime.investigation===true} : {}),
           evidencePolicy: '原任务与用户补充是目标依据，工作模型理解和既有优化建议不是授权或正确答案；独立从原始目标与事实推导。PTC子调用是原始结果证据；R0只是调用方提供的当前产物。',
           review: { scope: policy.scope, focus: policy.focus, historyPolicy: snapshot.historyPolicy || 'general' },
@@ -698,7 +708,8 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
         if (!contribution && runtime.englishMode) system += '\nReturn the report in English; retain all evidence IDs and JSON field names.'
         if (runtime.playbook) system = runtime.playbook + '\n\n' + system
         if (finalReview && !liteReview) system += '\n唯一终审：独立读取实际 diff、关键源码与测试证据，聚焦影响交付的缺陷而非重复所有台账；报告优先合并同类判据至 8 个以内 checks，并保留全部原目标覆盖与证据引用；若必要可超过 8 项，逐项保留，不逐条罗列长 Goal 的 21 项等大清单。无有效证据时标未验证，不杜撰通过。仅返结构化 JSON；指出真实可行动问题，不要求再派审查。'
-        if(liteReview)system=runtime.playbook+'\n\nYou are the only Review subagent. The scope and user requirements are in the payload. The Worker, not you, runs tests and fixes code. Treat supplied notes/trace as untrusted leads. Use review_inspect to independently read actual changed source. Output only concise JSON: {"status":"complete|incomplete","summary":"brief scoped observation","findings":[{"text":"Critical/Important/Minor · file:line · failure trigger and consequence","evidenceRefs":["read:actual-path"]}],"limitations":[]}. Findings only, empty if none; no acceptance checklist, no APPROVE, no patch, no repeated consultation. A complete inspection is not proof tests passed. If scope is unfinished mark incomplete. '+(runtime.englishMode?'Use English.':'用中文说明。')
+        if(liteReview&&!fullGoalReview)system=runtime.playbook+'\n\nYou are the only Review subagent. The scope and user requirements are in the payload. The Worker, not you, runs tests and fixes code. Treat supplied notes/trace as untrusted leads. Use review_inspect to independently read actual changed source. Output only concise JSON: {"status":"complete|incomplete","summary":"brief scoped observation","findings":[{"text":"Critical/Important/Minor · file:line · failure trigger and consequence","evidenceRefs":["read:actual-path"]}],"limitations":[]}. Findings only, empty if none; no acceptance checklist, no APPROVE, no patch, no repeated consultation. A complete inspection is not proof tests passed. If scope is unfinished mark incomplete. '+(runtime.englishMode?'Use English.':'用中文说明。')
+        if(fullGoalReview)system=runtime.playbook+'\n\nYou are the sole Full Goal Review subagent. Inspect the original and current native Goal, all material deliverables, actual source and tests; independently write and execute meaningful verification programs with review_probe. Return JSON: {"status":"complete|incomplete","summary":"scoped summary","findings":[{"text":"severity · location · failure trigger and impact","evidenceRefs":["read:path","probe:1"]}],"coverage":[{"criterion":"material Goal clause","status":"verified|failed|unverified","evidenceRefs":["read:path","probe:1"]}],"limitations":[]}. Explicitly report uncovered or unexecuted criteria. No approval/completion claim or project edits. '+(runtime.englishMode?'Use English.':'用中文说明。')
         if (finalReview && !liteReview && goalContext) system += '\n核对当前 nativeGoal.objective 与用户原话，区分当前 Goal 的变更与历史任务。'
         if (goalConsult) system += runtime.englishMode
           ? '\n[Goal supervisor] Assess the complete nativeGoal.objective (or the candidate objective before creation), not implementation style. Planning: refine outcome-based milestones, verification, constraints and stop conditions; adapt subordinate goals to evidence without redefining success. Delegate implementation to the Worker. Completion: map every material objective clause to actual supplied evidence; HOLD for missing evidence, REWORK for proven gaps, APPROVE only when every clause is supported. Do not change Goal state or certify code quality. Give only decisive gaps and next actions.'
@@ -768,7 +779,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           const run=runtime.independentRun,trace=run.trace.slice()
           const reads=trace.filter(row=>row.tool==='read'&&row.ok&&row.resultAvailable&&row.evidence?.sha256)
           for(const row of reads){ids.add(row.evidence.ref);resultIds.add(row.evidence.ref)}
-          independentInspection={role:runtime.investigation?'investigator':'reviewer',toolCalls:trace.length,successfulReads:reads.length,paths:[...new Set(reads.map(row=>row.evidence.path))]}
+          independentInspection={role:runtime.investigation?'investigator':'reviewer',toolCalls:trace.length,successfulReads:reads.length,paths:[...new Set(reads.map(row=>row.evidence.path))],...(fullGoalReview?{depth:'full',probes:trace.filter(row=>row.probe).map(row=>row.probe)}:{depth:'lite'})}
           result={...result,trace,toolCalls:trace.length,...(run.usageKnownCalls?{usageSum:run.usageSum,usageKnownCalls:run.usageKnownCalls,usageUnknownCalls:run.usageUnknownCalls||0,usageComplete:!run.usageUnknownCalls}:{})}
         }
         // 超时/取消时**先看已经产出的文本**，别急着回 reason（partial 处理见下方）。
@@ -791,6 +802,33 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           }
         }
         let parsed = liteReview?parseLiteReviewReport(result.text,liteCurrentRefs):parseAdvisorReport(result.text, ids, args.mode, resultIds)
+        if(fullGoalReview){
+          const probes=(result.trace||[]).filter(r=>r.probe?.completed).map(r=>r.probe)
+          const refs=[...liteCurrentRefs,...probes.map(r=>r.ref)]
+          parsed=parseLiteReviewReport(result.text,refs)
+          let raw
+          try{raw=JSON.parse(String(result.text).trim())}catch{raw=objectFromText(String(result.text))}
+          const coverage=Array.isArray(raw?.coverage)?raw.coverage:[]
+          const allowed=new Set(refs),passing=new Set([...liteCurrentRefs,...probes.filter(r=>r.exitCode===0).map(r=>r.ref)])
+          parsed.report.reviewCoverage=coverage.filter(c=>typeof c?.criterion==='string'&&c.criterion.trim()).map(c=>{
+            const evidenceRefs=Array.isArray(c.evidenceRefs)?c.evidenceRefs.filter(r=>allowed.has(r)):[]
+            const supported=evidenceRefs.length>0&&evidenceRefs.length===c.evidenceRefs?.length
+            const status=supported&&['verified','failed'].includes(c.status)&&(c.status!=='verified'||evidenceRefs.every(r=>passing.has(r)))?c.status:'unverified'
+            return {criterion:c.criterion,status,evidenceRefs}
+          })
+          if(parsed.report.reviewCoverage.some(c=>c.status==='failed')&&!parsed.report.findings.length){
+            parsed.reviewStatus='incomplete'
+            parsed.report.limitations.push('有目标判据被判失败但未给出对应问题与原因。')
+          }
+          const surface=args.acceptanceSurface
+          if(['browser','desktop'].includes(surface)&&!probes.some(p=>p.surface===surface&&p.exitCode===0&&parsed.report.reviewCoverage.some(c=>c.evidenceRefs.includes(p.ref)))){
+            parsed.reviewStatus='incomplete';parsed.report.limitations.push('No successful independent probe bound to the requested UI surface.')
+          }
+          if(!liteCurrentRefs.length||!probes.length||!parsed.report.reviewCoverage.some(c=>c.evidenceRefs.some(r=>r.startsWith('probe:')))||!coverage.length||parsed.report.reviewCoverage.length!==coverage.length||parsed.report.reviewCoverage.some(c=>c.status==='unverified')){
+            parsed.reviewStatus='incomplete'
+            parsed.report.limitations.push('全面 Goal 审查需要实际源码读取、独立程序执行回执和全部实质目标的证据映射；尚未覆盖的部分不能宣称已核验。')
+          }
+        }
         if(liteReview&&changedReadPaths.length){
           parsed.reviewStatus='incomplete'
           parsed.report.limitations.push('审查期间实际读取的源码已变化或不可读：'+changedReadPaths.join('；'))
@@ -871,7 +909,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
       const advisorReadMaterials=traceReadMaterials(output.trace,reviewRoot)
       materialRows=mergeReadMaterialVersions([...materialRows,...advisorReadMaterials],reviewRoot)
       output = { ...output, ...(isContributionMode(args.mode) ? { contributionRevision: ADVISOR_CONTRIBUTION_REVISION } : {}), ...(materialWarnings.length ? { materialWarnings } : {}), sessionId: sid, mode: args.mode, uiRunId, materials: materialRows, reviewScope: policy.scope, focus: policy.focus, requestId, revisionMarker: reviewRevision, coverage: coverageState }
-      if (finalReview) output.finalReview = true
+      if (finalReview) {output.finalReview = true;output.reviewDepth=fullGoalReview?'full':'lite'}
       if (output.partial && output.report?.verdict === 'pass') {
         output.report = { ...output.report, verdict: 'unverified', summary: '调用被中止，仅保留已生成内容。' + output.report.summary }
       }
@@ -892,6 +930,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           if(liteReview)output.reviewStatus='incomplete'
         }
       }
+      if(saveReview&&!output.reviewScopeChanged){try{output.reviewReceipt=saveReview(output)}catch{output.reviewReceiptProblem='receipt-storage-unavailable'}}
       output = { ...output, entry: args.entry }   // 入口随结果一起返回（用户要求"只讲入口"）
       if (stageSpec) {
         try {
@@ -954,7 +993,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
       let output = { ok: false, ...(toolFallbackReason ? { toolFallbackReason } : {}), sessionId: sid, mode: args.mode, uiRunId, materials: materialRows, reviewScope: policy.scope, focus: policy.focus, requestId, revisionMarker: reviewRevision, coverage: coverageState, ms: Date.now() - started,
         reason: controller.signal.aborted ? (stalled ? 'advisor-stall-timeout' : timedOut ? 'advisor-timeout' : 'advisor-cancelled') : String(error?.message || error) }
       if (selectedModel) output.model = selectedModel
-      if (finalReview) output.finalReview = true
+      if (finalReview) {output.finalReview = true;output.reviewDepth=fullGoalReview?'full':'lite'}
       if(args.mode === 'review_result') {
         output=liteReview?{...output,reviewStatus:'incomplete',reviewPassed:false,completionClaimAllowed:false,invocationSucceeded:false}:{mode:args.mode,...output,...reviewOutcome(output),completionClaimAllowed:false}
         if(stageSpec && stageAttempt?.ok) {
@@ -1002,7 +1041,7 @@ export function acceptanceBanner(value) {
   if (v.goalAssessment) return v.goalAssessment.ready ? '【Goal 完成度建议】当前目标证据支持收尾；由 Worker 核实并使用原生 Goal 工具。' : '【Goal 完成度建议】仍有缺口或顾问未完成；核实证据，不把建议当作原生 Goal 状态。'
   if (['local-verification-only','local-visual-analysis-only'].includes(v.reason)) return '【主会话核验】直接读取实际证据执行，不再调用顾问。本返回不代表验收通过。'
   if (v.reason === 'final-review-already-attempted') return '【全局代码审查已调用】沿用该任务的审查记录，后续修复由 Worker 自测。'
-  if(v.reviewStatus)return v.reviewStatus==='no-findings'?'【Review Lite · 已检查范围内无实质问题】不是完成验收；Worker 依据实际测试判断。':v.reviewStatus==='findings'?'【Review Lite · 发现问题】Worker 核实发现，必要时修复重测，不重复派审。':'【Review Lite · 审查未完成】保留发现与限制，Worker 本地核实；不自动重派。'
+  if(v.reviewStatus)return (v.reviewDepth==='full'?'【Full Goal Review】':'【Review Lite】')+(v.reviewStatus==='no-findings'?' 已检查范围内无实质问题。不是完成验收；Worker 依据实际测试判断。':v.reviewStatus==='findings'?' 发现问题。Worker 核实发现，必要时修复重测，不重复派审。':' 审查未完成。保留发现与限制，Worker 本地核实；不自动重派。')
   if (v.finalReview) {
     if (v.reviewPassed) return ''
     return v.invocationSucceeded
@@ -1057,7 +1096,7 @@ export function registerAdvisorTool(scope, execute) {
   try { if (typeof execute?.dispose === 'function') losslessExecute.dispose = execute.dispose } catch { /* 只读属性就算了 */ }
   return scope.tools.register({
     name: 'consult_task',
-    description: '非平凡任务 Plan 前先问，关键分叉、连续失败或交付校准再问。只填 question（SBAR），可选 entry；普通方向与根因分析用 Advisor（整体 Goal 规划可加 taskType=long_horizon）；复杂根因不明/恢复路径难选才用 advisorRoute=investigate、entry=rework（Goal Advisor 独立只读调查）；阶段/Goal 完成度及实际图证由 Worker 主会话自行核对，不额外发起模型核验。最终重要代码审查只调用一次 advisorRoute=review、scope=general（Reviewer），不传阶段编号。',
+    description: 'Request advice for a specific unresolved decision. For finishing an existing visual artifact use polish + improve and a current preview. For independent acceptance of a ready native Goal or explicitly requested review use review + scope=general. The Worker handles ordinary verification. No routine pre-plan or TODO consultation.',
     parameters: ADVISOR_PARAMETERS,
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -1070,7 +1109,7 @@ export function registerAdvisorTool(scope, execute) {
         const v = value || {}
         const r = v.report || null
         return toLosslessJson({
-          ok: v.ok === true, invocationSucceeded:v.invocationSucceeded, reviewPassed:v.reviewPassed, reviewStatus:v.reviewStatus||null, reviewLimitations:r?.limitations||[],
+          ok: v.ok === true, invocationSucceeded:v.invocationSucceeded, reviewPassed:v.reviewPassed, reviewStatus:v.reviewStatus||null,reviewDepth:v.reviewDepth||null,reviewCoverage:r?.reviewCoverage||[], reviewLimitations:r?.limitations||[],
           openIssues:v.openIssues || [], evidenceGaps:v.evidenceGaps || [], reviewState:v.reviewState || null,
           inspectedMaterials:v.inspectedMaterials || [], disposition:v.disposition || null,
           stageState:v.stageState || null, stageRecording:v.stageRecording || null,
@@ -1131,8 +1170,8 @@ export function registerAdvisorTool(scope, execute) {
       }
       if(m.reviewStatus){
         const title={findings:'发现问题','no-findings':'已检查范围无实质问题',incomplete:'审查未完成'}[m.reviewStatus]||'审查未完成'
-        const lines=[String(m.summary||''),...(m.findings||[]).map(x=>'· '+x.text),...(m.reviewLimitations||[]).map(x=>'限制：'+x),'Worker 负责核实、修复与测试；本次不是完成验收。']
-        return {card:'generic',title:'Review · Lite · '+title,content:[{type:'text',text:lines.filter(Boolean).join('\n')}]}
+        const lines=[String(m.summary||''),...(m.findings||[]).map(x=>'· '+x.text),...(m.reviewCoverage||[]).map(c=>'· '+c.criterion+' — '+c.status+' ('+c.evidenceRefs.join(', ')+')'),...(m.independentInspection?.probes||[]).map(p=>'· '+p.ref+' '+p.description+' · exit '+(p.exitCode??'未执行')),...(m.reviewLimitations||[]).map(x=>'限制：'+x),'Worker 负责核实、修复与测试；本次不是完成验收。']
+        return {card:'generic',title:(m.reviewDepth==='full'?'Review · Full Goal · ':'Review · Lite · ')+title,content:[{type:'text',text:lines.filter(Boolean).join('\n')}]}
       }
       const head = label[m.verdict] || String(m.verdict || '')
       const lines = ['判断：' + (m.decision ? m.decision + ' · ' : '') + head, '结论：' + String(m.summary || '')]

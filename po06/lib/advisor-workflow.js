@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import {WORKFLOW} from './autopilot.js'
 import { EN_WORKFLOW } from './english-prompts.js'
 const PONYTAIL = readFileSync(new URL('../playbooks/01-ponytail-oss.md', import.meta.url), 'utf8')
   .replace(/<!--[^]*?-->/g, '').trim()
@@ -26,5 +27,5 @@ export function withAdvisorWorkflow(packet,policy,feedback='',dynamic='',workflo
  // 而工具根本没注册（2026-10-23 改成注册层硬关闭后的配套）。
  if(policy?.injectPacket!==true)return String(packet || '')
  if(policy?.advisor===false)return String(packet || '')
- return [(workflow || (policy.englishMode?EN_WORKFLOW:ADVISOR_WORKFLOW)),WORKER_STANDARDS,PONYTAIL,dynamic || String(packet || ''),dynamic ? '' : feedback].filter(Boolean).join('\n\n')
+ return [(workflow || (policy.englishMode?EN_WORKFLOW:ADVISOR_WORKFLOW)),...(workflow===WORKFLOW?[]:[WORKER_STANDARDS,PONYTAIL]),dynamic || String(packet || ''),dynamic ? '' : feedback].filter(Boolean).join('\n\n')
 }

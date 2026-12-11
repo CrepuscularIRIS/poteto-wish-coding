@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "0.9.1-autopilot.4",
+  "version": "1.0.0",
   "private": true,
   "description": "Autopilot Dev — Wish-driven intent alignment and evidence-based Worker ↔ Advisor workflow for DSH PTC.",
   "type": "module",
@@ -29,6 +29,7 @@
   },
   "files": [
     "po06/lib",
+    "po06/package.json",
     "po06/playbooks",
     "po06/runtime",
     "po06/cordis.patch.yml",
@@ -39,6 +40,7 @@
     "po06/eval/HOLDOUT-v1.md",
     "po06/ADVISOR.md",
     "docs/KEYWORDS.md",
+    "docs/AUTOPILOT.md",
     "examples/profile.patch.yml",
     "README.en.md",
     "THIRD_PARTY_NOTICES.md",

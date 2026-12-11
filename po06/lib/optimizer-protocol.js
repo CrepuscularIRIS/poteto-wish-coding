@@ -1,10 +1,11 @@
 // Protocol v3: semantic optimization only. Host-owned IDs and state stay outside model instructions.
 
+import { WISH_RULE } from './autopilot.js'
 import { createHash } from 'node:crypto'
 import { renderAskInstruction } from './ask-instruction.js'
 
 export const OPTIMIZER_PROTOCOL_VERSION = '3'
-export const OPTIMIZER_PROMPT_REVISION = 'intent-scout-wish-5'
+export const OPTIMIZER_PROMPT_REVISION = 'autopilot-wish-1'
 export const OPTIMIZER_OUTPUT_BUDGET_TOKENS = 8000
 export const ADVISOR_LOOP_REVISION = 'claim-contribution-delivery-1'
 export const OPTIMIZER_BASELINE_ROUNDS = Object.freeze([300,301,302,303,304,305])
@@ -67,7 +68,7 @@ export function composeOptimizerSystem({ language = 'zh', core, strategy, tier, 
   const parts = [
     { key: 'core', text: typeof core === 'string' && core.trim() ? core : OPTIMIZER_CORE[lang] },
     ...(research ? [] : [{ key: 'tier', text: OPTIMIZER_TIERS[lang][selected] },
-    { key: 'guidance', text: OPTIMIZER_GUIDANCE[lang] }]),
+    { key: 'guidance', text: OPTIMIZER_GUIDANCE[lang]+'\n'+WISH_RULE }]),
     { key: 'format', text: OPTIMIZER_FORMAT[lang] },
   ]
   if (toolsEnabled) parts.push({ key: 'tools', text: OPTIMIZER_OPTIONS[lang].tools })

@@ -29,6 +29,7 @@ export function validateMaterialInput(args) {
 }
 
 // Lexical and realpath checks. Refuse directories, outside symlinks, UNC and drive-relative names.
+export const sensitive = path => String(path).split(/[\\/]/).some(part => /^(?:\.git|\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|credentials?(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|ed25519)|.*\.(?:pem|p12|key))$/i.test(part))
 export function materialPath(root, path) {
   if (!root || typeof path !== 'string' || !path.trim() || isAbsolute(path) || win32.isAbsolute(path) || /^[a-z]:/i.test(path)) throw new Error('outside-workspace')
   const base = realpathSync(root)
@@ -38,6 +39,7 @@ export function materialPath(root, path) {
   const actual = realpathSync(target)
   const rel = relative(base, actual)
   if (!rel || rel === '..' || rel.startsWith('..' + '/') || rel.startsWith('..' + String.fromCharCode(92)) || isAbsolute(rel)) throw new Error('outside-workspace')
+  if (sensitive(rel)||sensitive(back))throw new Error('private-material')
   return actual
 }
 export function readBounded(root, path, cap) {

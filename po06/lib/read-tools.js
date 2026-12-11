@@ -43,7 +43,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { toolResultShape, loadLlmLib } from './llm-lib.js'
 import { createHash } from 'node:crypto'
-import { readBounded } from './advisor-materials.js'
+import { readBounded, sensitive } from './advisor-materials.js'
 import { runPosix, SUPPORTED_COMMANDS, SUPPORTED_OPERATORS } from './posix.js'
 
 const execFileAsync = promisify(execFile)
@@ -257,7 +257,7 @@ export function resolveInsideRoot(root, rel) {
     const raw = String(rel == null ? '' : rel)
     if (!r || !raw) return null
     // 绝对路径一律拒绝：工具约定里 path 是"相对项目根"的
-    if (isAbsolute(raw)) return null
+    if (sensitive(raw) || isAbsolute(raw)) return null
     const abs = resolve(r, raw)
     const back = relative(r, abs)
     if (!back || back.startsWith('..') || isAbsolute(back)) return null
@@ -265,7 +265,7 @@ export function resolveInsideRoot(root, rel) {
       const realRoot = realpathSync(r)
       const realAbs = realpathSync(abs)
       const realBack = relative(realRoot, realAbs)
-      if (!realBack || realBack.startsWith('..') || isAbsolute(realBack)) return null
+      if (sensitive(realBack) || !realBack || realBack.startsWith('..') || isAbsolute(realBack)) return null
     } catch { /* 目标尚不存在（含越界）⇒ 以词法校验为准 */ }
     return abs
   } catch { return null }
@@ -284,7 +284,7 @@ export function walkFiles(root, cap = MAX_FILES) {
     for (const entry of entries) {
       if (found.length >= cap) return
       // 点文件/点目录一律跳过（含 `.git`），加上名单里的重目录
-      if (entry.name.startsWith('.') || SKIP_DIRS.includes(entry.name)) continue
+      if (sensitive(entry.name) || entry.name.startsWith('.') || SKIP_DIRS.includes(entry.name)) continue
       const abs = join(dir, entry.name)
       if (entry.isDirectory()) walk(abs, depth + 1)
       else if (entry.isFile()) found.push(abs)
@@ -560,6 +560,28 @@ function clipExternal(text) {
   return s.slice(0, MAX_RESULT_CHARS) + '\n…[已截断，超过 ' + MAX_RESULT_CHARS + ' 字符上限]'
 }
 
+// Anonymous public-only transport for specialist lookups. No gh login, MCP registry or user token.
+export async function publicGithubRead(argv,{signal}={}){
+  let path,raw=false,search=false
+  if(argv[0]==='api'){
+    path=argv.at(-1)
+    if(!/^repos\/[a-z0-9_.-]+\/[a-z0-9_.-]+(?:$|\/)/i.test(path))throw new Error('invalid-public-repository')
+    raw=argv.includes('Accept: application/vnd.github.raw+json')
+  }else if(argv[0]==='search'&&['issues','repos'].includes(argv[1])){
+    search=true
+    const repo=argv.indexOf('--repo'), query=argv.at(-1)+(repo>=0?' repo:'+argv[repo+1]:'')
+    path='search/'+(argv[1]==='repos'?'repositories':'issues')+'?'+new URLSearchParams({q:query,per_page:argv[argv.indexOf('--limit')+1]})
+  }else throw new Error('unsupported-public-github-operation')
+  const response=await fetch('https://api.github.com/'+path,{signal,redirect:'error',headers:{Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'}})
+  if(!response.ok){await response.body?.cancel();throw new Error('GitHub HTTP '+response.status)}
+  const chunks=[];let size=0
+  for await(const chunk of response.body){size+=chunk.length;if(size>1024*1024)throw new Error('GitHub result too large');chunks.push(chunk)}
+  const data=Buffer.concat(chunks).toString('utf8')
+  if(!search)return data
+  return JSON.stringify(JSON.parse(data).items.map(r=>({fullName:r.full_name,description:r.description,stargazersCount:r.stargazers_count,pushedAt:r.pushed_at,
+    license:{spdxId:r.license?.spdx_id},isArchived:r.archived,url:r.html_url,title:r.title,state:r.state,createdAt:r.created_at})))
+}
+
 async function defaultRunGh(ghArgs, { signal } = {}) {
   const { stdout } = await execFileAsync('gh', ghArgs, {
     timeout: EXTERNAL_TOOL_TIMEOUT_MS,
@@ -667,6 +689,7 @@ export async function runReadOnlyToolLoop(opts) {
   const t0 = now()
   const signal = o.signal || null
   const root = String(o.root == null ? '' : o.root)
+  const allowed = o.allowedTools ? new Set(o.allowedTools) : null
   const allowExternalWithoutRoot = o.allowExternalWithoutRoot === true
   const want = Math.max(1, Math.floor(Number(o.count) || LOOP_DEFAULT_ROUNDS))
   const maxRounds = Math.min(want, LOOP_HARD_MAX_ROUNDS)
@@ -773,7 +796,7 @@ export async function runReadOnlyToolLoop(opts) {
         // 0.7.5：思考档位也走这条路径（开"只读工具"时模型调用在这里发起）。
         // 按 cfg 选定的那个模型查表；没配就不传，由 provider 用默认档。
         ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
-        ...(useTools ? { tools: root ? (o.englishMode ? EN_TOOL_SCHEMAS : TOOL_SCHEMAS) : (o.englishMode ? EN_EXTERNAL_TOOL_SCHEMAS : EXTERNAL_TOOL_SCHEMAS) } : {}),
+        ...(useTools ? { tools: (root ? (o.englishMode ? EN_TOOL_SCHEMAS : TOOL_SCHEMAS) : (o.englishMode ? EN_EXTERNAL_TOOL_SCHEMAS : EXTERNAL_TOOL_SCHEMAS)).filter(t=>!allowed||allowed.has(t.name)) } : {}),
         // 用户按「跳过并发送 / 取消」⇒ 取消信号一路传到这里，工具循环的模型调用当场停
         ...(signal ? { signal } : {}),
       })
@@ -805,7 +828,7 @@ export async function runReadOnlyToolLoop(opts) {
       const st = now()
       if (signal?.aborted) { error = 'cancelled'; break }
       const isExternal = EXTERNAL_TOOL_NAMES.includes(call.name)
-      const res = isExternal
+      const res = (allowed&&!allowed.has(call.name))||(o.toolAccess&&!o.toolAccess()) ? reject('Tool unavailable for this role.') : isExternal
         ? (externalDown
           ? { ok: false, rejected: true, text: '拒绝：外部工具本轮已不可用（' + externalDown + '），请直接用已有证据输出 JSON，外部事实标 [未核实]' }
           : await executeExternalReadOnlyTool(call.name, args, { signal, runGh: o.runGh }))

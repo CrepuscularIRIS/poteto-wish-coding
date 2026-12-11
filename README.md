@@ -2,16 +2,17 @@
 
 基于 [Wish Specializer](https://github.com/WestFox-AwA/dsh-wish-specializer) 的 BSD-3-Clause 开源实现，在 **DSH 原生 PTC Mode** 内提供发送前意图补全、异步专业提议、长程 Goal 校准及独立终审。不需要新模式，不改写用户原话，也不切换主会话模型。
 
-## 四模型协作
+## PTC 分工
 
-| 角色 | 示例模型 | 职责 |
+| 角色示例 | 触发条件 | 交付 |
 |---|---|---|
-| Worker | GLM 5.4 1M | 主会话、实现、测试、视觉证据 |
-| Wish / 高频顾问 | DeepSeek V4.1 Flash | 发送前补全；TODO/阶段/异常事件触发非阻塞专业提议 |
-| 长程顾问 / 独立调查 | K3.1 Pro | 原生 Goal 满 10 小时后低频监督；复杂故障可显式咨询 |
-| 独立终审 | GPT-6.2 Sol | 完整非平凡代码任务结束时一次 Lite 只读审查 |
+| DeepSeek Flash | Wish 发送前补全。执行中遇到影响方案的事实缺口，或同一检查两次失败且局部原因未明 | 异步给 GLM 出处或区分原因的实验 |
+| GLM | 主会话持续执行 | 查已知文件、做原型、编码、复现和回归；只有业务偏好、例外或授权需要用户决定时发问 |
+| K3.1 Pro | 原生 Goal 建立、目标实质修订，或新实验证据推翻 Goal 的关键前提 | 验收条件，或应回到哪一步以及怎样验证 |
+| MiniMax-M4 | 已有可读取的页面截图或渲染帧，并明确进入打磨 | 给出一项可同视角比较的改进，由 GLM 实施 |
+| GPT-6.2 Sol | Goal 就绪，或用户明确要求独立验收 | 独立读取源码，全面验收可编写并执行程序；交互验收在私有虚拟桌面运行 |
 
-发送前 Wish 保留原话，将独立建议包交给 Worker；普通 PTC 最多两轮只读查证。专业顾问后台依据领域维度和轨迹补充专业细节，不阻塞 Worker。需要用户决定的事项走 DSH 原生确认卡片；顾问建议不是用户授权或验收。审查员只报告实际源码支持的问题，Worker 核实、修复并重测。旧阶段台账默认不启用。
+[触发条件、提示词出处与权限](docs/AUTOPILOT.md)
 
 ### 调用可视化
 
@@ -30,15 +31,15 @@
     git clone https://github.com/CrepuscularIRIS/autopilot-dev.git
     cd autopilot-dev
     npm pack --ignore-scripts
-    dsh plugin --profile desktop add "$(pwd)/dsh-external-dsh-wish-specializer-0.9.1-autopilot.4.tgz"
+    dsh plugin --profile desktop add "$(pwd)/dsh-external-dsh-wish-specializer-1.0.0.tgz"
 
-重启 DSH Desktop，选择原生 PTC Mode，启用许愿特化、顾问与只读工具。包名保留 @dsh-external/dsh-wish-specializer 以兼容已有 bundle；不可与原版同装在同一 profile。内建 Ponytail 与 Superpowers 核心方法，可按需要关闭重复插件，不会自动修改其它插件。
+重启 DSH Desktop，选择原生 PTC Mode，启用许愿特化、顾问与只读工具。包名保留 @dsh-external/dsh-wish-specializer 以兼容已有 bundle；不可与原版同装在同一 profile。PTC 默认加载按任务拆分的短规则。
 
 ## 模型配置
 
-模型是可配置的 provider/model 角色，不依赖 LiteLLM 或特定账号。未配置角色时使用当前会话的模型，独立审查仍运行在只读子代理上下文。发送前解释层由 Options / interpreter 单独控制。角色 advisor、investigate、review 可自由替换 provider/model；worker 槽只用于旧阶段兼容，主会话始终由 DSH 当前选中模型负责。可选 workerRecovery 仅为有已知输出截断问题的模型启用，不绑定厂商。将 [示例配置](examples/profile.patch.yml) 的 config 合并到实际生效的 bundle entry/profile patch，替换为本机真实 provider/model ID，不要重复插入同名 entry。metaSupervisor: false 可关闭后台提议；旧阶段核验默认关闭，只有显式 legacyStageReviews: true 才可用。
+模型是可配置的 provider/model 角色，不依赖 LiteLLM 或特定账号。专项角色缺少配置时返回不可用；普通直接咨询可沿用主会话模型。发送前解释层由 Options / interpreter 单独控制。角色 advisor、investigate、polish、review 可自由替换 provider/model；worker 槽只用于旧阶段兼容，主会话始终由 DSH 当前选中模型负责。可选 workerRecovery 仅为有已知输出截断问题的模型启用，不绑定厂商。将 [示例配置](examples/profile.patch.yml) 的 config 合并到实际生效的 bundle entry/profile patch，替换为本机真实 provider/model ID，不要重复插入同名 entry。metaSupervisor: false 可关闭后台提议；旧阶段核验默认关闭，只有显式 legacyStageReviews: true 才可用。
 
-普通主动咨询使用 consult_task 的 question；复杂调查使用 advisorRoute: investigate；最终审查使用 advisorRoute: review, scope: general。
+后台事实查询和证据驱动的恢复使用 autopilot_signal。终审使用 consult_task 的 review 路由。
 
 ## 开发和验证
 

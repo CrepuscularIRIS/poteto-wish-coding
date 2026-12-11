@@ -398,3 +398,27 @@ test('model aliases do not change the goal/proposal role or optional provider re
  await inferMeta({stream:o=>{options=o;return(async function*(){yield{type:'text-delta',text:'on_track'}})()}},{provider:'other-provider',model:'same-model',role:'kimi',system:'p',payload:{},signal:new AbortController().signal})
  assert.equal(options.provider,'other-provider');assert.equal(options.reasoningEffort,undefined)
 })
+
+test('Autopilot native events are silent for routine work and bind contracts to material Goal changes',async()=>{
+ const f=fixture({strictEvents:true})
+ f.response(()=>Promise.resolve('[do] (Goal acceptance) Verify the named result'))
+ f.user('build');f.todo()
+ for(let i=0;i<80;i++){f.advance(3600000);f.step()}
+ await f.flush();assert.equal(f.calls.length,0)
+ f.goal();f.goal();await f.flush()
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].payload.reason,'goal-contract')
+ assert.equal(f.supervisor.take(f.session).length,1)
+ f.goal(2,'New approved objective');await f.flush()
+ assert.equal(f.calls.length,2);assert.equal(f.supervisor.take(f.session).length,1)
+})
+test('explicit fact lookup queues once, shares result, and suppresses stale delivery after new input',async()=>{
+ const f=fixture({strictEvents:true})
+ const q={kind:'lookup',source:'workspace',question:'Where is the cleanup handler?',decision:'Choose the cleanup owner'}
+ f.user('find ownership');f.response(()=>Promise.resolve('[do] (cleanup) Inspect lib/cleanup.js'))
+ const queued=f.supervisor.request(f.session,q)
+ assert.equal(queued.status,'queued')
+ assert.equal(f.supervisor.request(f.session,q).runId,queued.runId)
+ await f.flush()
+ assert.equal(f.calls.length,1);assert.match(f.supervisor.request(f.session,q).result,/cleanup.js/)
+ f.user('another task');assert.equal(f.supervisor.take(f.session).length,0)
+})

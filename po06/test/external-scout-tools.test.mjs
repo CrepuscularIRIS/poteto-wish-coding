@@ -28,7 +28,7 @@ import { ADVISOR_PARAMETERS } from '../lib/advisor.js'
 
 test('budgets and protocol rules are relaxed and fused with intent-scout', () => {
   assert.equal(OPTIMIZER_OUTPUT_BUDGET_TOKENS, 8000)
-  assert.equal(OPTIMIZER_PROMPT_REVISION, 'intent-scout-wish-5')
+  assert.equal(OPTIMIZER_PROMPT_REVISION, 'autopilot-wish-1')
   assert.equal(LOOP_DEFAULT_ROUNDS, 6)
   assert.equal(LOOP_HARD_MAX_ROUNDS, 12)
   assert.equal(LOOP_BUDGET_MS, 150000)
@@ -212,7 +212,7 @@ test('a network-level gh failure short-circuits later external calls in the same
 })
 
 test('advisor task roles select a fixed model or reject a conflicting route', () => {
-  assert.deepEqual(ADVISOR_PARAMETERS.properties.advisorRoute.enum, ['default', 'architecture', 'review','investigate'])
+  assert.deepEqual(ADVISOR_PARAMETERS.properties.advisorRoute.enum, ['default', 'architecture', 'review','investigate','polish'])
   const cfg = model => ({ ok: true, provider: 'litellm', model, reasoningEffort: 'high' })
   assert.deepEqual(resolveAdvisorModelRoute({ mode: 'improve_result' }), cfg('deepseek-v4.1-flash'))
   assert.deepEqual(resolveAdvisorModelRoute({ mode: 'develop_approach', advisorRoute: 'architecture' }), cfg('deepseek-v4.1-flash'))

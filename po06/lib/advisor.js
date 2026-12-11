@@ -987,7 +987,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
       if (output.report) output.report = { ...output.report, decision: liteReview?(output.reviewStatus==='incomplete'?'HOLD':output.reviewStatus==='findings'?'REWORK':'CONTINUE'):output.partial || !output.ok ? 'HOLD' : effectiveDecision(output.report, args.mode, output.reviewPassed) }
       ui('finish', output)
       try { log({ trigger: 'advisor', sessionId: sid, mode: args.mode, advisorRoute: args.advisorRoute || 'default', taskType: args.taskType || 'general', decision: output.report?.decision || null, finalReview, reviewScope: policy.scope, focus: policy.focus, requestId, ok: output.ok, reason: output.reason || output.cut || null, partial: output.partial === true,
-        ...(output.ok ? {} : { detail: output.detail || null, rawReport: String(output.raw || '').slice(0, 4000) }), verdict: output.report?.verdict || null, ms: Date.now() - started, model: output.model || selectedModel, runId:uiRunId, summary:String(output.report?.summary||'').slice(0,2000) }) } catch { /* diagnostics must not break the tool */ }
+        ...(output.ok ? {} : { detail: output.detail || null, rawReport: String(output.raw || '').slice(0, 4000) }), verdict: output.report?.verdict || null, ms: Date.now() - started, model: output.model || selectedModel, runId:uiRunId, callId:exec?.callId, summary:String(output.report?.summary||'').slice(0,2000) }) } catch { /* diagnostics must not break the tool */ }
       return output
     } catch (error) {
       let output = { ok: false, ...(toolFallbackReason ? { toolFallbackReason } : {}), sessionId: sid, mode: args.mode, uiRunId, materials: materialRows, reviewScope: policy.scope, focus: policy.focus, requestId, revisionMarker: reviewRevision, coverage: coverageState, ms: Date.now() - started,
@@ -1007,7 +1007,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
       if(output.partial===true||(output.ok!==true&&(output.raw||output.trace?.length||output.partialReasoning)))output={...output,diagnosticOnly:true,adviceReady:false,note:runtimeEnglish ? "Incomplete or invalid consultation: retained material is unverified diagnostics, not a completed recommendation or acceptance." : "咨询未完成或格式无效：保留内容是未验证诊断，不是完整建议或验收。"}
       ui('finish', output)
       try { log({ trigger:'advisor', sessionId:sid, mode:args.mode, advisorRoute:args.advisorRoute || 'default',
-        finalReview, reviewScope:policy.scope, ok:false, reason:output.reason, ms:output.ms, model:selectedModel, runId:uiRunId }) } catch { /* diagnostics */ }
+        finalReview, reviewScope:policy.scope, ok:false, reason:output.reason, ms:output.ms, model:selectedModel, runId:uiRunId, callId:exec?.callId }) } catch { /* diagnostics */ }
       return output
     }
     finally { clearTimeout(timer); clearStall(); external?.removeEventListener('abort', cancel); busy.delete(sid); controllers.delete(controller) }

@@ -890,6 +890,15 @@ t('actual request snapshot shows system prompt, input, lens and attached card te
  const {RequestSnapshotView,BackgroundRequestDetails}=mod.__debug;const request={provider:'litellm',model:'flash',reasoningEffort:'medium',system:'SYSTEM_FIXTURE',lensName:'stock',payload:{originalUser:'USER_FIXTURE',domainLens:'LENS_FIXTURE',domainCards:[{id:'D14',text:'CARD_FIXTURE',complete:true,sha256:'abc'}]}};const tree=JSON.stringify(RequestSnapshotView({request}));for(const str of ['SYSTEM_FIXTURE','USER_FIXTURE','LENS_FIXTURE','CARD_FIXTURE','D14'])ok(tree.includes(str),str+' shows in recorded request');const historical=JSON.stringify(BackgroundRequestDetails({sessionId:'s',run:{id:'r'}}));ok(historical.includes('历史调用未保存完整 Request'));dispose()
 })
 
+t('polish timeline previews actual advice and keeps the original question folded',()=>{
+ const react={createElement:(type,props,...children)=>({type,props,children}),Fragment:'Fragment',useState:v=>[v,()=>{}],useEffect:()=>{},useCallback:f=>f,useMemo:f=>f()}
+ const {mod,dispose}=loadClientModule(undefined,react)
+ const r={id:'m',kind:'polish',model:'visual-model',summary:'Reduce the rim light.',questionText:'Review this preview',status:'complete'}
+ const card=mod.__debug.BackgroundAdvisorRun({run:r,sessionId:'s'})
+ ok(JSON.stringify(card.children[0]).includes(r.summary));ok(JSON.stringify(card.children[0]).includes(r.model));ok(!JSON.stringify(card.children[0]).includes(r.questionText))
+ ok(JSON.stringify(card.children[1]).includes(r.summary));ok(JSON.stringify(card.children[2]).includes(r.questionText));dispose()
+})
+
 t('Advisor is response-first: collapsed summary contains advice, expanded response excludes request tool context',()=>{
  const react={createElement:(type,props,...children)=>({type,props,children}),Fragment:'Fragment',useState:v=>[v,()=>{}],useEffect:()=>{},useCallback:f=>f,useMemo:f=>f()};const {mod,dispose}=loadClientModule(undefined,react)
  const {BackgroundAdvisorRun,advisorResponsePreview,advisorItemDeliveryLabel}=mod.__debug

@@ -887,14 +887,14 @@ export async function interpretViaLlm({ llm, cfg, userPrompt, system, tools, onD
     const shape = await loadLlmLib({ env: process.env, argv1: process.argv[1], cwd: process.cwd() }).catch(() => null)
     const result = await runReadOnlyToolLoop({ llm, cfg, system: sys, messages, root: tools.root || '', runGh:publicGithubRead,
       allowExternalWithoutRoot: Boolean(tools.allowExternalWithoutRoot),
-      rejectPolicy: 'retry-once',
+      rejectPolicy: 'retry-once', wishFormat: true,
       count: tools.count, englishMode, sessionId, systemNote: undefined, rootListing: Boolean(tools.root),
       finalNote: englishMode ? 'Return intent/add/scaffold/ask JSON from the evidence already read.' : '基于已有证据返回 intent/add/scaffold/ask JSON。',
       shape, mod: shape?.mod || null, onDelta, signal })
     return { text: result.text, error: result.error || null, finish: result.finish, ms: Date.now() - t0,
       via: 'tools', usage: result.usageSum || null, context: {
         toolRounds: result.rounds, toolCalls: result.toolCalls, toolNames: result.names,
-        toolTrace: result.trace, toolCapped: result.capped, toolsEnabled: true, toolsReason: tools.reason || 'enabled',
+        toolTrace: result.trace, toolCapped: result.capped, toolFallback: result.formatRetry ? 'wish-format-only' : null, toolsEnabled: true, toolsReason: tools.reason || 'enabled',
       } }
   }
   const result = await plainDrain(() => llm.stream({ provider: cfg.provider, model: cfg.model,
@@ -2242,10 +2242,21 @@ export function apply(ctx, config) {
   // Only recover old anchors from native session events, once per loaded session.
   const advisorAnchorCache=new Map()
   function withAdvisorAnchors(sid,runs){
-    if(!runs.some(r=>Number.isSafeInteger(r.turn)&&Number.isSafeInteger(r.step)&&!r.anchorSeq))return runs
-    let anchors=advisorAnchorCache.get(sid)
-    if(!anchors){try{const session=adapter.agentFor(sid)?.session;if(session?.snapshotEvents){anchors=advisorStepAnchors(session.snapshotEvents());advisorAnchorCache.set(sid,anchors);if(advisorAnchorCache.size>50)advisorAnchorCache.delete(advisorAnchorCache.keys().next().value)}}catch{}}
-    return anchors?runs.map(r=>!r.anchorSeq?{...r,...(anchors.get(r.turn+':'+r.step)||{})}:r):runs
+    const missing=r=>!r.anchorCallId && (r.callId || (Number.isSafeInteger(r.turn)&&Number.isSafeInteger(r.step)&&!r.anchorSeq))
+    if(!runs.some(missing))return runs
+    const session=adapter.agentFor(sid)?.session
+    if(!session?.snapshotEvents)return runs
+    let events
+    try{events=session.snapshotEvents()}catch{return runs}
+    if(!Array.isArray(events))return runs
+    const seq=events.at(-1)?.seq
+    let cache=advisorAnchorCache.get(sid)
+    if(!cache || seq!==cache.seq){
+      cache={seq,anchors:advisorStepAnchors(events)}
+      advisorAnchorCache.set(sid,cache)
+      if(advisorAnchorCache.size>50)advisorAnchorCache.delete(advisorAnchorCache.keys().next().value)
+    }
+    return runs.map(r=>missing(r)?{...r,...cache.anchors.get(r.callId||r.turn+':'+r.step)}:r)
   }
   const lensRegistry=createLensRegistry({path:join(DSH_HOME,'po06-lenses.json')})
   if(pluginConfig.metaSupervisor===true) ctx.inject(['llm'],scope=>{
@@ -2569,7 +2580,7 @@ let syncAdvisorToolsRef=null
             const session=exec.agent?.session
             if(!available(session)||!metaSupervisor)return {ok:false,reason:'ptc-supervisor-required'}
             if(args.kind==='lookup'&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).readTools!==true)return {ok:false,reason:'read-tools-off'}
-            return metaSupervisor.request(session,args)
+            return metaSupervisor.request(session,args,exec.callId)
           },
         },{when:({agent})=>!!available(agent?.session)})
       }

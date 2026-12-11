@@ -143,10 +143,11 @@ export function createAdvisorProgress({ home, now = Date.now, limit = ADVISOR_UI
     },
     list(sessionId) {
       return [...records.values()].filter(r=>r.sessionId===String(sessionId)).map(r=>({
-        id:r.runId,kind:r.result?.finalReview||r.advisorRoute==='review'||r.mode==='review_result'?'review':r.advisorRoute==='investigate'?'investigation':'consult',
+        id:r.runId,callId:r.callId,kind:r.result?.finalReview||r.advisorRoute==='review'||r.mode==='review_result'?'review':r.advisorRoute==='investigate'?'investigation':r.advisorRoute==='polish'?'polish':'consult',
         model:r.result?.model||r.model||null,status:terminal.has(r.stage)?(['local-verification-only','final-review-already-attempted','local-visual-analysis-only'].includes(r.reason)?'skipped':r.stage==='done'?'complete':r.stage):'running',
         startedAt:r.startedAt,ms:(r.finishedAt||now())-r.startedAt,tools:r.toolCalls,
-        summary:r.result?.report?.summary||r.question,error:r.reason||null,
+        ...(r.advisorRoute==='polish'?{images:(r.materials||r.result?.materials||[]).filter(x=>x.kind==='image').map(x=>({id:x.id,path:x.path,sent:x.sent===true}))}:{}),
+        questionText:r.question,summary:r.result?.report?.contribution||r.result?.report?.summary||'',error:r.reason||null,
         items:(r.result?.report?.findings||[]).map(x=>({action:'finding',text:x.text||String(x)})).slice(0,20),
       }))
     },

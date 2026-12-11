@@ -4780,13 +4780,13 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         if(sessionId)poll()
         return()=>{alive=false;if(timer)window.clearTimeout(timer)}
       },[sessionId])
-      const label={wish:'Wish',proposal:'Proposal',goal:'Goal advisor',review:'Review',consult:L('主动咨询','Consultation'),investigation:L('独立调查','Investigation')}
+      const label={wish:'Wish',proposal:L('后台顾问','Background advisor'),polish:L('成品打磨','Visual polish'),goal:'Goal advisor',review:'Review',consult:L('主动咨询','Consultation'),investigation:L('独立调查','Investigation')}
       const status={running:L('运行中','Running'),complete:L('已返回','Returned'),on_track:L('正常推进','On track'),failed:L('失败','Failed'),'invalid-output':L('格式无效','Invalid output'),cancelled:L('已取消','Cancelled'),unknown:L('历史结果未记录','Historical result unknown'),interrupted:L('已中断','Interrupted'),timeout:L('超时','Timeout'),skipped:L('未调用模型','No model call')}
       const duration=ms=>Number.isFinite(ms)?(ms/1000).toFixed(1)+'s':'—'
       const timestamp=ms=>Number.isFinite(ms)?new Date(ms).toLocaleString():'—'
-      const modelGroup=r=>r.kind==='goal'||r.kind==='investigation'?'kimi':r.kind==='review'?'sol':r.kind==='wish'?'wish':'flash'
+      const modelGroup=r=>r.kind==='goal'||r.kind==='investigation'?'kimi':r.kind==='review'?'sol':r.kind==='wish'?'wish':r.kind==='polish'?'polish':'flash'
       const delivery=proposalDeliveryView(state.items)
-      const groups=[['all',L('全部','All')],['wish','Wish'],['flash',L('专业顾问','Advisor')],['kimi',L('长程顾问','Goal advisor')],['sol',L('独立审查','Review')]]
+      const groups=[['all',L('全部','All')],['wish','Wish'],['flash',L('专业顾问','Advisor')],['polish',L('成品打磨','Visual polish')],['kimi',L('长程顾问','Goal advisor')],['sol',L('独立审查','Review')]]
       const visible=filter==='all'?state.runs:state.runs.filter(r=>modelGroup(r)===filter)
       const deliveryFilter=filter==='sent'||filter==='expired'
       const deliveryItems=filter==='sent'?delivery.sent:delivery.expired
@@ -4810,8 +4810,10 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
           const sent=(r.items||[]).filter(x=>delivery.byId.get(x.id)?.status==='sent-to-worker').length
           return h('details',{key:r.id,'data-po06':'collaboration-run',style:{borderBottom:'1px solid var(--po06-border,rgba(128,128,128,.25))',padding:'9px 0',overflowWrap:'anywhere'}},
           h('summary',{style:{cursor:'pointer',fontSize:13}},
-            h('strong',null,label[r.kind]||r.kind),' · ',status[r.status]||r.status,' · ',duration(r.ms),sent?h('span',{style:{color:T('ok'),marginLeft:8}},L('已排入 Worker ','Queued to Worker ')+sent):null),
+            h('strong',null,label[r.kind]||r.kind),r.model?' · '+r.model:'',' · ',status[r.status]||r.status,' · ',duration(r.ms),sent?h('span',{style:{color:T('ok'),marginLeft:8}},L('已排入 Worker ','Queued to Worker ')+sent):null),
           h('div',{style:{...S.muted,marginTop:7}},[timestamp(r.startedAt),r.model,r.reason,r.outcome].filter(Boolean).join(' · ')),
+          r.questionText?h('p',{style:S.muted},r.questionText):null,
+          polishImages(r),
           r.cards?.length?h('p',{style:S.muted},L('知识卡片：','Cards: ')+r.cards.map(c=>c.id).join(', ')):null,
           r.tools!=null?h('p',{style:S.muted},L('工具调用：','Tool calls: ')+r.tools+(r.toolNames?.length?' · '+r.toolNames.join(', '):'')):null,
           r.error?h('p',{style:S.muted},r.error):null,
@@ -4884,10 +4886,14 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
     }
     function advisorResponsePreview(run){
       const items=(run.items||[]).filter(x=>x?.topic||x?.text)
-      if(!items.length)return ''
+      if(!items.length)return String(run.summary||'').replace(/\s+/g,' ').trim().slice(0,72)
       const clip=(v,n=36)=>{const x=String(v||'').replace(/\s+/g,' ').trim();return x.length>n?x.slice(0,n-1)+'…':x}
       const titles=items.slice(0,2).map(x=>clip(x.topic||x.text)).filter(Boolean)
       return titles.join(' / ')+(items.length>2?' · +'+(items.length-2):'')
+    }
+    function polishImages(run){
+      if(!run.images?.length)return null
+      return h('div',{style:S.muted},...run.images.map(x=>h('div',{key:x.id},(x.sent?L('已提供预览','Preview supplied'):L('预览不可用','Preview unavailable'))+' · '+(x.path||x.id))))
     }
     function BackgroundAdvisorRun({run:r,sessionId}) {
       const statuses={running:L('运行中','Running'),complete:L('已返回','Returned'),on_track:L('正常推进','On track'),failed:L('失败','Failed'),cancelled:L('已取消','Cancelled'),timeout:L('超时','Timeout'),'invalid-output':L('无效输出','Invalid output'),unknown:L('结果未记录','Unknown')}
@@ -4896,12 +4902,12 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const preview=advisorResponsePreview(r)
       const empty=r.status==='on_track'?L('没有新增建议，主任务继续','No new advice; continue'):r.status==='running'?L('顾问正在独立分析…','Advisor analyzing…'):L('没有记录到新的建议','No new suggestion recorded')
       return h('details',{...themeAttrs(),'data-po06':'inline-advisor-run',style:{fontFamily:'inherit',fontSize:'var(--dsh-content-font-size-secondary,13px)',color:T('fg2'),lineHeight:1.65,padding:'4px 0',overflowWrap:'anywhere'}},
-        h('summary',{style:{cursor:'pointer',fontFamily:'inherit',lineHeight:1.7}},h('span',{style:{display:'inline-flex',alignItems:'center',gap:5,color:T('acc'),fontWeight:600}},po06Icon('advisor'),(r.kind==='goal'?'Goal Advisor':'Advisor')+(r.model?' · '+r.model:'')),preview?h('span',{'data-po06':'advisor-response-preview',style:{color:T('fg2'),fontWeight:400}},' · '+preview):null,h('span',{style:{color:T('fg3'),fontWeight:400,fontVariantNumeric:'tabular-nums'}},' · '+(statuses[r.status]||r.status)+' · '+(Number.isFinite(r.ms)?(r.ms/1000).toFixed(1)+'s':'—'))),
+        h('summary',{style:{cursor:'pointer',fontFamily:'inherit',lineHeight:1.7}},h('span',{style:{display:'inline-flex',alignItems:'center',gap:5,color:T('acc'),fontWeight:600}},po06Icon('advisor'),(r.kind==='goal'?'Goal Advisor':r.kind==='polish'?L('成品打磨','Visual polish'):'Advisor')+(r.model?' · '+r.model:'')),preview?h('span',{'data-po06':'advisor-response-preview',style:{color:T('fg2'),fontWeight:400}},' · '+preview):null,h('span',{style:{color:T('fg3'),fontWeight:400,fontVariantNumeric:'tabular-nums'}},' · '+(statuses[r.status]||r.status)+' · '+(Number.isFinite(r.ms)?(r.ms/1000).toFixed(1)+'s':'—'))),
         h('div',{'data-po06':'advisor-response',style:{marginTop:10}},sectionHead('IconChatOutlineRegular',L('顾问回复','Advisor response')),
           r.error?h('div',{style:{...S.muted,color:T('warn')}},r.error):null,
           ...((r.items||[]).map((x,i)=>h('div',{key:x.id||i,style:{...bodyStyle,marginTop:6}},h('strong',null,'['+x.action+'] '+(x.topic||'')),h('div',{style:{...S.muted,color:x.deliveryStatus==='sent-to-worker'?T('ok'):x.deliveryStatus==='expired'?T('warn'):undefined}},advisorItemDeliveryLabel(x)+(x.recheckedAt?' · '+L('已重新评估','Reassessed'):'')+(x.revisitedFrom?' · '+L('过期建议更新版','Updated expired suggestion'):'')),h('div',null,x.text||'')))),
-          !(r.items||[]).length?h('div',{style:S.muted},empty):null),
-        h(BackgroundRequestDetails,{sessionId,run:r}))
+          r.summary?h('div',{style:bodyStyle},r.summary):!(r.items||[]).length?h('div',{style:S.muted},empty):null),
+        r.kind==='polish'?h('details',null,h('summary',null,L('咨询输入','Consultation input')),r.questionText,polishImages(r)):h(BackgroundRequestDetails,{sessionId,run:r}))
     }
     // Native DSH row keys encode their kind and actual event identity. The
     // background advisor is a UI-only sibling of the tool that triggered it,
@@ -4916,7 +4922,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       useLocaleLive();useThemeLive()
       const [snapshot,setSnapshot]=React.useState({sessionId:null,runs:[]})
       const [targets,setTargets]=React.useState([])
-      const rows=(snapshot.sessionId===sessionId?snapshot.runs:[]).filter(r=>['proposal','goal'].includes(r.kind)&&(r.anchorCallId||r.anchorSeq))
+      const rows=(snapshot.sessionId===sessionId?snapshot.runs:[]).filter(r=>['proposal','goal','polish'].includes(r.kind)&&(r.anchorCallId||r.anchorSeq))
       const rowsRef=React.useRef(rows);rowsRef.current=rows
       const refreshRef=React.useRef(null)
       React.useEffect(()=>{setSnapshot({sessionId,runs:[]});return sessionId?subscribeInlineAdvisors(sessionId,runs=>setSnapshot({sessionId,runs})):undefined},[sessionId])
@@ -5265,7 +5271,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const isContribution = mode === 'develop_approach' || mode === 'improve_result'
       const lite=!!value?.reviewStatus||!value&&args.advisorRoute==='review'&&args.scope==='general'
       const liteLabel=({findings:L('发现问题','Findings'), 'no-findings':L('已检查范围无实质问题','No material findings in inspected scope'),incomplete:L('审查未完成','Incomplete review')})[value?.reviewStatus]
-      const title = lite ? 'Review · Lite' : mode === 'improve_result' ? L('顾问 · 产物拔高', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
+      const title = (args.advisorRoute||run?.advisorRoute)==='polish'?L('顾问 · 成品打磨','Advisor · Visual polish'):lite ? 'Review · Lite' : mode === 'improve_result' ? L('顾问 · 产物拔高', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
       const isPartial = !!(value && (value.partial || (value.presentationMeta && value.presentationMeta.partial)))
       const meta = (value && value.presentationMeta) || null
       // ⚠ 两个概念必须分开（GitHub #30(b)）：

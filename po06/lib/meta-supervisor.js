@@ -160,7 +160,7 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
     const finish=(status,extra={})=>{if(settled)return;settled=true;log({sessionId:sid,role,model,runId,status,ms:now()-started,...identity,...extra})}
     controller.signal.addEventListener('abort',()=>finish('cancelled',{reason:'context-changed-or-disposed'}),{once:true})
     // Prepare all inputs before acquiring the one-in-flight slot.
-    log({sessionId:sid,role,model,reason,status:'start',runId,time,request:{provider:route.provider,model,reasoningEffort:route.reasoningEffort??null,system,payload,lensName:lens?.name||null},...(Number.isSafeInteger(step.turn)?{turn:step.turn,step:step.step,...(step.anchorCallId?{anchorCallId:step.anchorCallId}:{}),...(Number.isSafeInteger(step.anchorSeq)?{anchorSeq:step.anchorSeq}:{})}:{}),...identity,question:{todos:payload.todos.filter(t=>t.status==='in_progress').slice(0,3).map(t=>safe(t.content,300)),recent:payload.recent.slice(-3).map(x=>({...(x.tool?{tool:x.tool}:{}),...(x.description?{description:safe(x.description,180)}:{}),...(x.failure?{failure:x.failure}:{}),...(x.reported?{reported:x.reported}:{})})),...(expired.length?{recheck:expired.map(x=>safe(x.topic,100))}:{})},...(domainCards.length?{domainCards:domainCards.map(({id,path,sha256})=>({id,path,sha256}))}:{})})
+    log({sessionId:sid,role,model,reason,status:'start',runId,time,...(step.callId?{callId:step.callId}:{}),request:{provider:route.provider,model,reasoningEffort:route.reasoningEffort??null,system,payload,lensName:lens?.name||null},...(Number.isSafeInteger(step.turn)?{turn:step.turn,step:step.step,...(step.anchorCallId?{anchorCallId:step.anchorCallId}:{}),...(Number.isSafeInteger(step.anchorSeq)?{anchorSeq:step.anchorSeq}:{})}:{}),...identity,question:{todos:payload.todos.filter(t=>t.status==='in_progress').slice(0,3).map(t=>safe(t.content,300)),recent:payload.recent.slice(-3).map(x=>({...(x.tool?{tool:x.tool}:{}),...(x.description?{description:safe(x.description,180)}:{}),...(x.failure?{failure:x.failure}:{}),...(x.reported?{reported:x.reported}:{})})),...(expired.length?{recheck:expired.map(x=>safe(x.topic,100))}:{})},...(domainCards.length?{domainCards:domainCards.map(({id,path,sha256})=>({id,path,sha256}))}:{})})
     r.count++;r.lastStep=s.steps;r.lastTime=time;s.running[role]=controller
     // Never await this promise from the event or pre-step hook.
     void Promise.resolve().then(()=>infer({...route,session,reason,role,system,payload,signal:controller.signal})).then(raw=>{
@@ -193,12 +193,12 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
         if(items.length)try{notify({kind:'summary',sessionId:sid,items})}catch{}
       }
       if(revisit.length)store.markRechecked(scope,revisit)
-      finish('complete',{outcome:accepted.length?'proposals':'no-new-proposals',returned:items.length,accepted:accepted.length,items:accepted})
+      finish('complete',{outcome:accepted.length?'proposals':'no-new-proposals',returned:items.length,accepted:accepted.length,items:accepted,...(!accepted.length?{summary:items.map(x=>x.text).join('\n').slice(0,2000)}:{})})
     }).catch(error=>{if(key)s.requests.delete(key);finish(controller.signal.aborted?'cancelled':error?.name==='TimeoutError'?'timeout':'failed',{reason:safe(error?.message||error,300)})})
       .finally(()=>{if(s.running[role]===controller)delete s.running[role]})
     return runId
   }
-  function request(session,args){
+  function request(session,args,callId){
     if(disposed||!enabled(session))return {ok:false,reason:'supervisor-unavailable'}
     const sid=String(session.id)
     let s=states.get(sid)
@@ -211,7 +211,7 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
     const key=JSON.stringify([s.humanId,s.goal?.revision,trigger])
     if(s.requests.has(key))return {ok:true,...s.requests.get(key),reused:true}
     const role=trigger.kind==='recover'?'kimi':'flash'
-    const id=launch(session,s,role,trigger.kind,now(),{},trigger,key)
+    const id=launch(session,s,role,trigger.kind,now(),{callId},trigger,key)
     if(!id)return {ok:false,reason:'role-busy-or-unconfigured'}
     if(s.requests.size>=64)s.requests.delete(s.requests.keys().next().value)
     s.requests.set(key,{runId:id,status:'queued'})
@@ -368,7 +368,7 @@ export function createCollaborationLedger({now=Date.now,limit=80}={}){
     const sid=String(r.sessionId),at=Date.parse(r.at)||now()
     let rows=sessions.get(sid)
     if(!rows){rows=[];sessions.set(sid,rows);if(sessions.size>100)sessions.delete(sessions.keys().next().value)}
-    const kind=r.trigger==='meta-supervisor'?(r.role==='kimi'?'goal':'proposal'):r.trigger==='advisor'?(r.finalReview||r.advisorRoute==='review'?'review':r.advisorRoute==='investigate'?'investigation':'consult'):'wish'
+    const kind=r.trigger==='meta-supervisor'?(r.role==='kimi'?'goal':'proposal'):r.trigger==='advisor'?(r.finalReview||r.advisorRoute==='review'?'review':r.advisorRoute==='investigate'?'investigation':r.advisorRoute==='polish'?'polish':'consult'):'wish'
     const key=r.runId||r.messageId
     let row=key?rows.find(x=>x.id===key):null
     if(!row&&r.trigger==='meta-supervisor'&&r.status!=='start')row=rows.findLast(x=>x.kind===kind&&x.legacy)
@@ -377,6 +377,7 @@ export function createCollaborationLedger({now=Date.now,limit=80}={}){
       row={id:key||kind+'-'+at+'-'+rows.length,kind,legacy:!key,model:r.model||null,status:'running',startedAt:r.time||at,items:[]}
       rows.push(row);if(rows.length>limit)rows.shift()
     }
+    if(r.callId)row.callId=r.callId
     if(r.model)row.model=r.model
     if(r.trigger==='meta-supervisor'){
       if(r.status==='start'){row.reason=r.reason;if(r.requestRecorded===true)row.requestRecorded=true;if(r.lensName)row.lensName=r.lensName;if(r.question)row.question=r.question;if(Number.isSafeInteger(r.turn)){row.turn=r.turn;row.step=r.step;if(r.anchorCallId)row.anchorCallId=r.anchorCallId;if(Number.isSafeInteger(r.anchorSeq))row.anchorSeq=r.anchorSeq};row.cards=(r.domainCards||[]).map(({id,path})=>({id,path}));return}
@@ -386,6 +387,7 @@ export function createCollaborationLedger({now=Date.now,limit=80}={}){
       }
       row.status=r.status;row.ms=r.ms;row.outcome=r.outcome;row.error=r.reason
       if(Array.isArray(r.items))row.items=r.items
+      if(r.summary)row.summary=r.summary
       if(r.returned!==undefined)row.returned=r.returned
       return
     }
@@ -456,6 +458,13 @@ export function createBackgroundRequestStore({path,read,write}={}){
 // actual host step events; do not guess an anchor from wall-clock time.
 export function advisorStepAnchors(events){
   const byStep=new Map()
+  for(const e of events||[]){
+    const d=e.data||{}
+    if(e.type==='tool/call' && d.callId && Number.isSafeInteger(d.turn) && Number.isSafeInteger(d.step))
+      byStep.set(d.callId,{turn:d.turn,step:d.step,anchorCallId:d.callId})
+    if(e.type==='tool/ptc-dispatch-start' && d.subCallId && byStep.has(d.rootCallId))
+      byStep.set(d.subCallId,byStep.get(d.rootCallId))
+  }
   for(const e of events||[]){const d=e.data||{};if(!Number.isSafeInteger(d.turn)||!Number.isSafeInteger(d.step))continue
     const key=d.turn+':'+d.step,old=byStep.get(key)||{}
     if(e.type==='tool/call'&&typeof d.callId==='string')byStep.set(key,{...old,anchorCallId:d.callId})

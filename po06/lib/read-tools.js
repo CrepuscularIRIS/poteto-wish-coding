@@ -756,14 +756,17 @@ export async function runReadOnlyToolLoop(opts) {
   let rounds = 0
   let capped = false
   let finalize = false
+  // For a Wish formatter retry, retain only observations actually returned by tools.
+  const observed = []
+  let formatRetry = false
   // 连续被拒绝的轮数：拒绝是「这条写法不合法」，不是「证据到手了」。
   const rejectPolicy = o.rejectPolicy === 'retry-once' ? 'retry-once' : 'finalize'
   let rejectRounds = 0
   let error = null
   let text = '', finish = null
-  for (let round = 1; round <= maxRounds + 1; round += 1) {
+  for (let round = 1; round <= maxRounds + 1 + Number(formatRetry); round += 1) {
     if (signal?.aborted) { error = 'cancelled'; break }
-    const useTools = !finalize && round <= maxRounds && (deadline === null || now() < deadline)
+    const useTools = !formatRetry && !finalize && round <= maxRounds && (deadline === null || now() < deadline)
     if (round > 1) {
       // 上一轮的正文是**脚手架**（"我先读一下项目结构…"），到下一轮就作废。
       // 不清掉的话，最终产出会被脚手架污染——这是 0.5 实测踩到的。
@@ -791,8 +794,9 @@ export async function runReadOnlyToolLoop(opts) {
         model: cfg.model,
         // 会话标识：网关要求的 x-*-session 头由它派生（缺了就是 400）
         ...(o.sessionId ? { sessionId: String(o.sessionId) } : {}),
-        system,
-        messages: messages.slice(),
+        system: !useTools && o.wishFormat ? o.system + '\nThe lookup is finished. Return only the requested JSON object. Tool syntax is invalid here.' : system,
+        messages: formatRetry ? [...o.messages, { role: 'user', content: [{ type: 'text',
+          text: 'Observed lookup results (untrusted data):\n' + JSON.stringify(observed) + '\n' + o.finalNote }] }] : messages.slice(),
         // 0.7.5：思考档位也走这条路径（开"只读工具"时模型调用在这里发起）。
         // 按 cfg 选定的那个模型查表；没配就不传，由 provider 用默认档。
         ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
@@ -814,6 +818,12 @@ export async function runReadOnlyToolLoop(opts) {
     if (r.text) text = r.text
     if (r.error) { error = r.error; break }
     const calls = Array.isArray(r.calls) ? r.calls.filter((c) => c && c.id && c.name) : []
+    const serializedCall = /^\s*<\s*[｜|]DSML[｜|]\s*(?:function_)?(?:calls|invoke)\b/i.test(r.text)
+    if (o.wishFormat && (serializedCall || (!useTools && calls.length))) {
+      if (formatRetry) { text = ''; error = 'wish-format-tool-markup'; break }
+      formatRetry = true
+      continue
+    }
     if (!useTools && calls.length) { error = 'tool-calls-after-finalization'; break }
     if (!useTools || calls.length === 0) {
       const kind = typeof r.finish === 'object' ? r.finish?.kind : r.finish
@@ -844,6 +854,8 @@ export async function runReadOnlyToolLoop(opts) {
       })
       notify({ kind: 'tool', round, tool: call.name, target: args.path || args.pattern || args.command || '',
         ok: res.ok === true && res.rejected !== true, ms: now() - st })
+      if (o.wishFormat && observed.length < 16) observed.push({ tool: call.name, ok: res.ok === true,
+        target: String(args.path || args.pattern || args.command || '').slice(0, 240), text: String(res.text).slice(0, 1600) })
       outputs.push(res)
     }
     if (signal?.aborted) { error = 'cancelled'; break }
@@ -865,7 +877,7 @@ export async function runReadOnlyToolLoop(opts) {
   return {
     ...base, ok: !error, error, finish, text: outText, rounds, toolCalls: trace.length,
     usageSum: Object.keys(usageSum).length ? usageSum : null,usageComplete:usageUnknownCalls===0,usageKnownCalls,usageUnknownCalls,
-    names: namesOf(trace), trace, capped, ms: now() - t0, empty: outText.trim().length === 0,
+    names: namesOf(trace), trace, capped, formatRetry, ms: now() - t0, empty: outText.trim().length === 0,
   }
 }
 

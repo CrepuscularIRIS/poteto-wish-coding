@@ -39,3 +39,20 @@ test('actual supervisor start preserves turn and step for inline view',()=>{
 test('attach delivery receipts only by actual proposal IDs, unmatched status stays unknown',()=>{
  const result=attachProposalDelivery([{id:'run',items:[{id:'a',text:'advice'},{id:'b',text:'historical'}]}],[{id:'a',status:'sent-to-worker',updatedAt:123}]);assert.equal(result[0].items[0].deliveryStatus,'sent-to-worker');assert.equal(result[0].items[0].deliveryAt,123);assert.equal(result[0].items[1].deliveryStatus,undefined)
 })
+
+test('PTC lookup and polish use their own native root and the polish reply is distinct from its question',async()=>{
+ const {advisorStepAnchors}=await import('../lib/meta-supervisor.js')
+ const {createAdvisorProgress}=await import('../lib/advisor-progress.js')
+ const events=[{type:'tool/call',data:{turn:3,step:4,callId:'root'}},{type:'tool/ptc-dispatch-start',data:{subCallId:'nested',rootCallId:'root'}}]
+ assert.deepEqual(advisorStepAnchors(events).get('nested'),{turn:3,step:4,anchorCallId:'root'})
+ assert.equal(advisorStepAnchors(events).has('unrelated'),false)
+ const ledger=createCollaborationLedger(),progress=createAdvisorProgress()
+ ledger.ingest({sessionId:'s',runId:'ds',callId:'nested',role:'flash',trigger:'meta-supervisor',status:'start'})
+ assert.equal(ledger.list('s')[0].callId,'nested')
+ const runId=progress.start({sessionId:'s',callId:'nested',advisorRoute:'polish',question:'Which light?'})
+ assert.equal(progress.list('s')[0].summary,'')
+ progress.finish(runId,{ok:true,report:{summary:'Done',contribution:'Lower the rim light.'}})
+ ledger.ingest({sessionId:'s',runId,trigger:'advisor',advisorRoute:'polish',ok:true})
+ const row=mergeCollaborationRuns(ledger.list('s'),progress.list('s')).find(r=>r.id===runId)
+ assert.equal(row.kind,'polish');assert.equal(row.questionText,'Which light?');assert.equal(row.summary,'Lower the rim light.')
+})

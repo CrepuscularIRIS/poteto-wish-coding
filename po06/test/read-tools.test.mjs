@@ -277,6 +277,21 @@ t('malformed mixed objects still fail the production parser without retry and re
   eq(llm.calls.length, 1, 'invalid output cannot trigger an alternate model call')
   eq(r.usage.totalTokens, 19, 'rejected output still has real token cost')
 })
+t('capped Wish repairs serialized DSML once with observed evidence, never dispatching its command', async () => {
+  const markup='<｜DSML｜ calls><｜DSML｜ invoke name="run">bad command</｜DSML｜ invoke></｜DSML｜ calls>'
+  for (const repeated of [false,true]) {
+    const json=JSON.stringify({intent:{text:'improve',relation:'new'},add:[],ask:[],scaffold:[]})
+    const llm=stubLlm([[...toolCall('real','read',{path:'note.txt'}),usageChunk(5),finish('tool-calls')],
+      [textDelta(markup),usageChunk(3),finish()], [textDelta(repeated?markup:json),usageChunk(7),finish()]])
+    const r=await interpretViaLlm({llm,cfg:{provider:'p',model:'flash'},system:'wish',userPrompt:'original request',tools:{enabled:true,count:1,root:tmpRoot()}})
+    eq(llm.calls.length,3);eq(r.context.toolCalls,1);eq(r.usage.totalTokens,15)
+    const repair=llm.calls[2]
+    ok(!repair.tools);ok(repair.messages.every(m=>m.role==='user'))
+    const text=JSON.stringify(repair.messages);ok(text.includes('original request'));ok(text.includes('hello from the tool root'));ok(!text.includes('bad command'))
+    eq(r.context.toolFallback,'wish-format-only')
+    if(repeated){eq(r.error,'wish-format-tool-markup');eq(r.text,'')}else{eq(r.error,null);eq(r.text,json)}
+  }
+})
 await Promise.all(pending)
 console.log(JSON.stringify({
   suite: 'po06-read-tools', phase: 'P10',

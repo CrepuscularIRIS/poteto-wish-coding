@@ -1,4 +1,8 @@
-# Autopilot Dev · DSH 许愿式开发
+# Poteto Wish Coding · DSH 许愿式开发
+
+[English guide](README.en.md) · [触发协议](docs/KEYWORDS.md)
+
+本模板由 CrepuscularIRIS 独立维护，工作流参考 Lauren（@poteto）的公开开发方法与 Leo 的整理。
 
 基于 [Wish Specializer](https://github.com/WestFox-AwA/dsh-wish-specializer) 的 BSD-3-Clause 开源实现，在 **DSH 原生 PTC Mode** 内提供发送前意图补全、异步专业提议、长程 Goal 校准及独立终审。不需要新模式，不改写用户原话，也不切换主会话模型。
 
@@ -16,7 +20,7 @@
 
 ### 调用可视化
 
-会话顶部 **Wish 顾问** 标签（与对话、轨迹等并列），或右侧栏的同名入口，按 Wish、专业顾问、长程顾问、独立审查筛选，查看每个调用的耗时、状态、建议、读取的知识卡及审查问题。窄窗口在更多会话视图菜单中查找。主对话也会显示后台 Advisor 折叠卡：紧跟实际触发的原生工具行；默认预览建议主题，展开优先显示 Advisor response，Request 单独折叠；随原生 Think 折叠。展开 Request 可检查实际发送的 System Prompt、任务/Goal 上下文、Lens、知识卡原文与指纹；回复旁显示投递状态。详情按需加载，不增加模型调用。已投递（Queued for Worker）是历史投递记录，不是待执行队列；过期建议会在下一次常规顾问调用时重新评估。
+会话顶部 **Wish 顾问** 标签（与对话、轨迹等并列），或右侧栏的同名入口，按 Wish、专业顾问、长程顾问、成品打磨、独立审查筛选，查看每个调用的耗时、状态、建议、读取的知识卡及审查问题。窄窗口在更多会话视图菜单中查找。主对话也会显示后台 Advisor 折叠卡：紧跟实际触发的原生工具行；默认预览建议主题，展开优先显示 Advisor response，Request 单独折叠；随原生 Think 折叠。展开 Request 可检查实际发送的 System Prompt、任务/Goal 上下文、Lens、知识卡原文与指纹；回复旁显示投递状态。详情按需加载，不增加模型调用。已投递（Queued for Worker）是历史投递记录，不是待执行队列；过期建议会在下一次常规顾问调用时重新评估。
 
 ### 没有领域卡片也能工作
 
@@ -28,10 +32,11 @@
 
 要求：支持 PTC、bundle patch、独立 subagent 和会话 View 的 DSH 版本；构建建议 Node.js 22+。先用独立 profile 试用。
 
-    git clone https://github.com/CrepuscularIRIS/autopilot-dev.git
-    cd autopilot-dev
-    npm pack --ignore-scripts
-    dsh plugin --profile desktop add "$(pwd)/dsh-external-dsh-wish-specializer-1.0.0.tgz"
+    git clone https://github.com/CrepuscularIRIS/poteto-wish-coding.git
+    cd poteto-wish-coding
+    npm pack --ignore-scripts --silent
+
+在 DSH Desktop 的插件管理器中安装命令输出的 .tgz 文件，并将该 bundle 加入 Desktop profile。
 
 重启 DSH Desktop，选择原生 PTC Mode，启用许愿特化、顾问与只读工具。包名保留 @dsh-external/dsh-wish-specializer 以兼容已有 bundle；不可与原版同装在同一 profile。PTC 默认加载按任务拆分的短规则。
 

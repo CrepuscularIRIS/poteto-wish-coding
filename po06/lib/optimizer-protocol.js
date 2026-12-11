@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { renderAskInstruction } from './ask-instruction.js'
 
 export const OPTIMIZER_PROTOCOL_VERSION = '3'
-export const OPTIMIZER_PROMPT_REVISION = 'autopilot-wish-1'
+export const OPTIMIZER_PROMPT_REVISION = 'poteto-wish-1'
 export const OPTIMIZER_OUTPUT_BUDGET_TOKENS = 8000
 export const ADVISOR_LOOP_REVISION = 'claim-contribution-delivery-1'
 export const OPTIMIZER_BASELINE_ROUNDS = Object.freeze([300,301,302,303,304,305])

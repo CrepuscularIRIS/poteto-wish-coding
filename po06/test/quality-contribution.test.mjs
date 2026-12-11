@@ -115,7 +115,7 @@ test('native English contribution uses no translation call or stronger route', a
 test('optimizer has one compact contract, preserves tier purposes and never forces item quotas', () => {
  for (const language of ['zh', 'en']) for (const tier of ['light', 'standard', 'heavy']) {
   const r = composeOptimizerSystem({ language, tier })
-  assert.equal(r.revision, 'autopilot-wish-1'); assert.equal(r.parts.filter(p => p.key === 'format').length, 1)
+  assert.equal(r.revision, 'poteto-wish-1'); assert.equal(r.parts.filter(p => p.key === 'format').length, 1)
   assert.equal(r.parts.filter(p => p.key === 'tier').length, 1)
   assert.ok(r.text.includes(OPTIMIZER_TIERS[language][tier]))
   assert.doesNotMatch(r.text, /MAX_ITEMS|sourceRefs|最多.*条|At most.*items/)

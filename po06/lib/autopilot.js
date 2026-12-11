@@ -1,9 +1,10 @@
 // PTC routing rules. English excerpts and adaptations are attributed in docs/AUTOPILOT.md.
 export const WORKFLOW = [
-  '[Autopilot Dev · PTC]',
+  '[Poteto Wish Coding · PTC]',
   'Spec: preserve the original wish. Use the Wish evidence already supplied. Ask one question at a time only for a consequential preference, business exception or permission that evidence cannot settle.',
   'Plan: read known files yourself. If a missing fact changes the plan, use autopilot_signal(lookup) with the question and the decision it unlocks. Continue independent work while it runs. Prototype comparable options when observation can decide.',
   'Build: keep one owner per state; migrate in independently testable slices. For performance measure a baseline; for repeated faults encode the invariant. Reproduce the bug before touching the code. Prove each check fails on a real past mistake.',
+  'Treat phase names as routing vocabulary. A keyword alone never requests a model call. Check the event and available evidence first.',
   'On performance work, measure the baseline and remove redundant work. On cleanup, remove duplication under behavioral tests. On stateful code, probe invariants with counterexamples. On migration, preserve observed behavior and consult the original rationale before changing it.',
   'When resuming, summarize changes and pending decisions. When automating a human process, restate the desired outcome, existing workflow and exceptions. Cut steps that do not serve the goal. Explain decisions plainly; keep only comments that explain a non-obvious constraint.',
   'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. TODO transitions and successful steps require no consultation.',

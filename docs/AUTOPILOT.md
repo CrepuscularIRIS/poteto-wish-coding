@@ -1,4 +1,4 @@
-# Autopilot Dev 1.0 · PTC
+# Poteto Wish Coding 1.0 · PTC
 
 主会话沿用用户选定的模型。阶段名用于选择当前适用的提示。工具计数、TODO 状态或时钟本身均不启动咨询。
 

@@ -28,7 +28,7 @@ import { ADVISOR_PARAMETERS } from '../lib/advisor.js'
 
 test('budgets and protocol rules are relaxed and fused with intent-scout', () => {
   assert.equal(OPTIMIZER_OUTPUT_BUDGET_TOKENS, 8000)
-  assert.equal(OPTIMIZER_PROMPT_REVISION, 'autopilot-wish-1')
+  assert.equal(OPTIMIZER_PROMPT_REVISION, 'poteto-wish-1')
   assert.equal(LOOP_DEFAULT_ROUNDS, 6)
   assert.equal(LOOP_HARD_MAX_ROUNDS, 12)
   assert.equal(LOOP_BUDGET_MS, 150000)

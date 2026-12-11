@@ -1,13 +1,8 @@
-> **1.0 PTC** 的正式触发与权限见 [Autopilot](../docs/AUTOPILOT.md)。下文保留旧调度说明与仍可使用的领域库接口。
+# Asynchronous collaboration in PTC
 
-# Asynchronous collaboration
+Wish refines the input before sending. During execution, a lookup needs a question and the decision it can change. Diagnosis needs two failures on the same check. The Goal advisor provides an acceptance contract for a new or materially revised native Goal, and a recovery recommendation when a later observation challenges the plan. Visual polish uses an existing preview. Independent review defaults to Lite outside a Goal and uses comprehensive checks for a ready Goal. [Routing rules and permissions](../docs/AUTOPILOT.md)
 
-- Wish: pre-send alignment (two tool rounds in native PTC with the sidecar enabled), separate original user input and suggestions.
-- Proposal advisor: event-driven proposals at TODO transitions, first three actual work steps, then 10 steps or two minutes, or repeated failures. One in-flight call per role; quiet on-track or deduplicated replies do not interrupt execution.
-- Goal advisor: no automatic call before native Goal age reaches 10 hours; then periodic or materially revised Goal checks, up to three per Goal. Explicit independent investigations remain available.
-- Independent reviewer: one independent Lite review per nontrivial completed task/Goal, read-only evidence and findings; no stage approval loop.
-
-The native **Wish advisors** conversation tab and right-sidebar tab show the same session-scoped read model. Filter by Wish, Advisor, Goal advisor, Review. Historical unknown results are not fabricated; skipped model calls are not failures. Polling is limited to the mounted view; no additional model calls.
+The **Wish advisors** conversation view and sidebar show actual calls grouped by role, including visual polish. Background lookup and polish cards attach to their triggering tool row when DSH supplies the event identity. Expand a card for the response, then expand the input for its question or evidence.
 
 ## Optional domain knowledge library
 

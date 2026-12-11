@@ -1,5 +1,18 @@
-# Prompt anchor map
+# Poteto Wish Coding routing protocol
 
-Keep terminology behind the scenes. Wish: JTBD, XY Problem, Take/Borrow/Build, Management by Exception. Proposal advisor: Domain Lens, Pre-mortem, Second-Order Thinking; 5 Whys and a minimal discriminating experiment only for repeated failure. Goal advisor: Rolling Wave Planning and Chesterton's Fence, compare original and current authorized Goal. Reviewer: Scope → Find → Challenge → Report, evidence before claims and Ponytail complexity discipline.
+The signal is an observable condition. The keyword names the next action. The Worker stays on the selected DSH model throughout the task.
 
-Operational implementation lives in po06/lib/optimizer-protocol.js, po06/lib/meta-supervisor.js and po06/playbooks/. No external domain corpus is required; methods remain suggestions, not evidence or permission.
+| Keyword | Trigger | Owner and output |
+| --- | --- | --- |
+| Wish | A request reaches the enabled pre-send hook | The interpreter keeps the original request and puts useful additions in a separate section. A small fix can have an empty suggestion list. |
+| Spec | A requirement or constraint is unclear | The Worker checks available evidence. Ask the user when a preference, business exception or permission affects the outcome. |
+| Plan / Build | The facts needed for the next decision are available | The Worker inspects known files, implements a small change and checks observable behavior. |
+| Lookup | A missing fact could change a named decision | The background advisor receives a question, the decision and a source. Choose the workspace or public GitHub. |
+| Diagnose | Two attempts at the same check failed and the shared premise remains unresolved | The background advisor proposes an experiment that can distinguish the causes. |
+| Goal contract / Recover | A native Goal is created or materially revised. Recovery additionally needs a later observation and its consequence for the Goal. | The Goal advisor supplies acceptance criteria or identifies the earliest step to revisit. |
+| Polish | An existing visual artifact has a current screenshot or software preview and needs finishing | The visual advisor recommends one change to compare in the same view. The Worker implements it. |
+| Review / Recheck | A Goal is ready for acceptance, or the user requests independent review | The reviewer inspects the evidence. Comprehensive checks include an executable probe. A targeted recheck uses the earlier receipt and changed paths. |
+
+Tool counts, elapsed time and TODO transitions alone do not request an advisor. Role names identify configurable slots. The prompt revision is `poteto-wish-1`; existing clients retain the v3 Wish JSON contract and the `autopilot_signal` and `consult_task` tool names.
+
+[Runtime workflow](../po06/lib/autopilot.js) · [Prompt sources and tool permissions](AUTOPILOT.md)

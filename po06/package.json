@@ -1,16 +1,16 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/CrepuscularIRIS/autopilot-dev.git"
+    "url": "git+https://github.com/CrepuscularIRIS/poteto-wish-coding.git"
   },
-  "homepage": "https://github.com/CrepuscularIRIS/autopilot-dev#readme",
+  "homepage": "https://github.com/CrepuscularIRIS/poteto-wish-coding#readme",
   "bugs": {
-    "url": "https://github.com/CrepuscularIRIS/autopilot-dev/issues"
+    "url": "https://github.com/CrepuscularIRIS/poteto-wish-coding/issues"
   },
-  "description": "Autopilot Dev — Wish-driven intent alignment and evidence-based Worker ↔ Advisor workflow for DSH PTC.",
+  "description": "Poteto Wish Coding — an independent wish-driven development template for native DSH PTC, with asynchronous advisors and evidence-based acceptance.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -63,5 +63,13 @@
       ],
       "immediately": true
     }
-  }
+  },
+  "keywords": [
+    "dsh",
+    "wish-driven-development",
+    "ptc",
+    "async-advisors",
+    "visual-polish",
+    "code-review"
+  ]
 }

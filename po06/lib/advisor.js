@@ -1207,7 +1207,8 @@ export function registerAdvisorTool(scope, execute) {
       }
       if(m.reviewStatus){
         const title={findings:'发现问题','no-findings':'已检查范围无实质问题',incomplete:'审查未完成'}[m.reviewStatus]||'审查未完成'
-        const lines=[String(m.summary||''),...(m.findings||[]).map(x=>'· '+x.text),...(m.reviewCoverage||[]).map(c=>'· '+c.criterion+' — '+c.status+' ('+c.evidenceRefs.join(', ')+')'),...(m.independentInspection?.probes||[]).map(p=>'· '+p.ref+' '+p.description+' · exit '+(p.exitCode??'未执行')),...(m.reviewLimitations||[]).map(x=>'限制：'+x),'Worker 负责核实、修复与测试；本次不是完成验收。']
+        const thread=m.independentInspection?.codexThreadId
+        const lines=[String(m.summary||''),thread?'Codex Desktop · '+thread:'',...(m.findings||[]).map(x=>'· '+x.text),...(m.reviewCoverage||[]).map(c=>'· '+c.criterion+' — '+c.status+' ('+c.evidenceRefs.join(', ')+')'),...(m.independentInspection?.probes||[]).map(p=>'· '+p.ref+' '+p.description+' · exit '+(p.exitCode??'未执行')),...(m.reviewLimitations||[]).map(x=>'限制：'+x),'Worker 负责核实、修复与测试；本次不是完成验收。']
         return {card:'generic',title:(m.reviewDepth==='full'?'Review · Full Goal · ':'Review · Lite · ')+title,content:[{type:'text',text:lines.filter(Boolean).join('\n')}]}
       }
       const head = label[m.verdict] || String(m.verdict || '')

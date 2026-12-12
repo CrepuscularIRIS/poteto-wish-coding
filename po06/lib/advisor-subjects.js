@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import {openSync,readSync,closeSync,statSync,constants} from 'node:fs'
 import {materialPath,readBounded} from './advisor-materials.js'
-import {extname} from 'node:path'
+import {extname,join} from 'node:path'
 const hash=data=>createHash('sha256').update(data).digest('hex')
 export function captureReviewSubjects(paths,{root,enabled,large=false}={}){
  if(!Array.isArray(paths)||paths.length>8||paths.some(p=>typeof p!=='string'||!p.trim()||p.length>1000))return{ok:false,reason:'invalid-review-subjects',subjects:[]}
@@ -38,4 +38,11 @@ export function artifactHash(root,path){
    return before.dev===after.dev&&before.ino===after.ino&&before.ctimeNs===after.ctimeNs&&BigInt(count)===before.size?h.digest('hex'):null
   }finally{closeSync(fd)}
  }catch{return null}
+}
+
+export function localEvidencePath(home,attachment){
+ const digest=/^sha256:([a-f0-9]{64})$/.exec(attachment?.attachmentId)?.[1]
+ if(!digest||!home)return null
+ const relative=join('attachments','v1','objects',digest.slice(0,2),digest)
+ return artifactHash(home,relative)===digest?join(home,relative):null
 }

@@ -1,5 +1,5 @@
 import {streamCodexReview} from './codex-review.js'
-import {artifactHash} from './advisor-subjects.js'
+import {artifactHash,localEvidencePath} from './advisor-subjects.js'
 // Wish Specializer host integration: one pre-send optimization run, one final packet.
 // The session observer records submitted packets; it never starts another optimization.
 import { mkdirSync, writeFileSync, existsSync, readFileSync, renameSync, appendFileSync } from 'node:fs'
@@ -2561,9 +2561,15 @@ let syncAdvisorToolsRef=null
               for(const p of report.independentInspection?.probes||[])if(p.completed)for(const input of p.inputs||[])sources.set(input.path,input)
               const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.reviewStatus==='incomplete'?report.report?.limitations||[]:[])]
               if(report.reviewStatus==='incomplete'&&!pending.length)pending.push('Incomplete independent inspection')
-              const id=childId, receipt={id,...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence:(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment})),sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const uiEvidence=(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({
+                ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment,
+                beforePath:localEvidencePath(DSH_HOME,p.beforeAttachment),afterPath:localEvidencePath(DSH_HOME,p.afterAttachment)
+              }))
+              const id=childId, receipt={id,...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
+              if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
+                instruction:'Use only this receipt and its verified attachment paths. Never search by filename or glob for screenshots. Null path means use the attachment ID. For covered criteria, report the observed result without repeating the inspection.'}
               return id
             }:null,
             llm: { stream: options => codex ? streamCodexReview(options,independentRun) : streamSubagentReview(subagents, exec.agent, childId, options, independentRun, independentRuns) } }

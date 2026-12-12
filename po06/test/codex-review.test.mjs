@@ -68,3 +68,22 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   await assert.rejects(review(),/unsafe-runtime-directory/)
  }finally{socket.close();rmSync(root,{recursive:true,force:true})}
 })
+
+test('only the current hash-addressed attachment can supply a screenshot path',async()=>{
+ const {localEvidencePath}=await import('../lib/advisor-subjects.js')
+ const {createHash}=await import('node:crypto')
+ const home=mkdtempSync(join(tmpdir(),'receipt-'))
+ try{
+  const hash=createHash('sha256').update('actual').digest('hex')
+  const folder=join(home,'attachments/v1/objects',hash.slice(0,2))
+  mkdirSync(folder,{recursive:true})
+  const attachment={attachmentId:'sha256:'+hash,name:'acceptance.png'}
+  const path=join(folder,hash)
+  assert.equal(localEvidencePath(home,attachment),null)
+  writeFileSync(path,'actual')
+  assert.equal(localEvidencePath(home,attachment),path)
+  writeFileSync(path,'different')
+  assert.equal(localEvidencePath(home,attachment),null)
+  assert.equal(localEvidencePath(home,{attachmentId:'sha256:../../private'}),null)
+ }finally{rmSync(home,{recursive:true,force:true})}
+})

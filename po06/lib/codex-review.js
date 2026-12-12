@@ -113,7 +113,7 @@ async function* review({system,messages,signal},run){
   const server=appServer(run.cfg,signal)
   let dir
   try{
-    await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.1.0'},capabilities:{experimentalApi:true}})
+    await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.1.1'},capabilities:{experimentalApi:true}})
     server.send({method:'initialized',params:{}})
     // No turn or inference on the launcher. Only Desktop starts the Sol turn.
     const launcher=await server.call('thread/start',{cwd:root,model,sandbox:'read-only',approvalPolicy:'never',ephemeral:false})

@@ -23,6 +23,10 @@ test('rechecks bind a prior receipt, open issues and a changed inspected file',(
  assert.deepEqual(recheckPlan(before,'one',['main.js'],()=> 'b').pending,before.pending)
  assert.ok(recheckPlan({...before,pending:[]},'one',['main.js'],()=> 'a').error)
  assert.ok(recheckPlan({...before,pending:[]},'one',['main.js'],()=> 'b').versions.length)
+ const ui={...before,reviewStatus:'incomplete',uiEvidence:[{ref:'probe:1'}]}
+ assert.ok(recheckPlan(ui,'one',['main.js'],()=>'a').evidenceRecheck)
+ assert.equal(recheckPlan({...ui,evidenceRecheck:true},'one',['main.js'],()=>'a').error,'reviewed-version-unchanged')
+ assert.equal(recheckPlan({...ui,reviewStatus:'findings'},'one',['main.js'],()=>'a').error,'reviewed-version-unchanged')
  assert.ok(recheckPlan(before,'one',['new-evidence.txt'],()=> 'c').versions.length)
 })
 test('strict Worker prompt omits legacy methodology and disappears when disabled',()=>{

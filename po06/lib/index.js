@@ -2524,14 +2524,16 @@ let syncAdvisorToolsRef=null
           // Stable native Goal identity prevents a previous Goal from spending this Goal's final review.
           const key = reviewKey(sid,goal,sourceRequestId)
           const receiptPath=join(DSH_HOME,'autopilot-reviews',key+'.json')
-          let suffix='', previous=null
+          let suffix='', previous=null, evidenceRecheck=false
           if(args.recheckOf){
             if(!finalReview||!fullGoalReview)return {ok:false,reason:'independent-acceptance-required'}
             previous=readReceipt(receiptPath)
             const hash=path=>captureReviewSubjects([path],{root:runtime.cwd,enabled:runtime.readTools}).subjects[0]?.sha256
             const plan=recheckPlan(previous,args.recheckOf,args.subjectPaths,hash)
             if(plan.error)return {ok:false,reason:plan.error}
-            suffix='-'+createHash('sha256').update(JSON.stringify(plan.versions)).digest('hex').slice(0,16)
+            evidenceRecheck=plan.evidenceRecheck===true
+            suffix=evidenceRecheck?'-evidence':'-'+createHash('sha256').update(JSON.stringify(plan.versions)).digest('hex').slice(0,16)
+            if(evidenceRecheck)runtime.playbook+='\nRepeat the isolated UI action on a fresh app instance. Resolve the open evidence question against the original Goal. A check explicitly outside the Goal belongs in limitations only. Keep every required unmet criterion failed or unverified.'
             runtime.playbook+='\nTargeted recheck only: independently verify these previously open items and regressions directly affected by the changed files. '+JSON.stringify(plan)
           }
           const childId = finalReview ? REVIEW_SESSION_PREFIX + key + (fullGoalReview?'-full':'')+(['desktop','browser'].includes(args.acceptanceSurface)?'-'+args.acceptanceSurface:'')+suffix : INVESTIGATION_SESSION_PREFIX + randomUUID()
@@ -2547,7 +2549,7 @@ let syncAdvisorToolsRef=null
               for(const r of independentRun.trace)if(r.resultAvailable&&r.evidence?.sha256)sources.set(r.evidence.path,{path:r.evidence.path,sha256:r.evidence.sha256})
               const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.reviewStatus==='incomplete'?report.report?.limitations||[]:[])]
               if(report.reviewStatus==='incomplete'&&!pending.length)pending.push('Incomplete independent inspection')
-              const id=childId, receipt={id,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence:(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment})),sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const id=childId, receipt={id,evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence:(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment})),sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               return id

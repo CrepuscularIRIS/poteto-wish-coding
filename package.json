@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": true,
   "description": "Poteto Wish Coding — an independent wish-driven development template for native DSH PTC, with asynchronous advisors and evidence-based acceptance.",
   "type": "module",

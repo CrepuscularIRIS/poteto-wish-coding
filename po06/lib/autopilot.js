@@ -92,5 +92,9 @@ export function recheckPlan(previous,id,targets,currentHash){
     if(!after)return {error:'version-bound-review-input-required'}
     if(before?.sha256!==after)versions.push({path,sha256:after})
   }
+  // A verified UI interaction can still leave a report-scope question. Allow one
+  // explicit evidence recheck without forcing an unrelated source edit.
+  if(!versions.length && previous.reviewStatus==='incomplete' && pending.length && previous.uiEvidence?.length && !previous.evidenceRecheck)
+    return {pending,versions,evidenceRecheck:true}
   return versions.length?{pending:pending.length?pending:['Recheck previously inspected files after changes'],versions}:{error:pending.length?'reviewed-version-unchanged':'no-open-review-items'}
 }

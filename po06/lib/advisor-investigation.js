@@ -2,7 +2,7 @@
 import { spawnSync, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { resolveInsideRoot, executeReadOnlyTool } from './read-tools.js'
+import { resolveInsideRoot, executeReadOnlyTool, toolRead } from './read-tools.js'
 import { realpathSync, existsSync, readFileSync, statSync } from 'node:fs'
 import { relative, isAbsolute, normalize, join } from 'node:path'
 
@@ -54,6 +54,25 @@ function gitEvidence(root,args) {
   }catch{return reject('Git inspection unavailable.')}
 }
 
+// An incomplete page stays blocking until every requested line was actually sent
+// to the reviewer from the same file version. Keep the original trace immutable.
+export function pendingReviewReads(trace) {
+  const reads=trace.filter(r=>r.tool==='read'&&r.ok&&r.resultAvailable).map(r=>r.evidence).filter(Boolean)
+    .sort((a,b)=>a.startLine-b.startLine)
+  const missing=new Set()
+  for(const page of reads){
+    if(page.selectionComplete!==false)continue
+    let next=page.startLine
+    for(const r of reads){
+      if(r.path!==page.path||!page.sha256||r.sha256!==page.sha256||r.startLine>next)continue
+      const end=r.selectionComplete===true?r.endLine:r.deliveredEndLine
+      if(Number.isInteger(end))next=Math.max(next,end+1)
+    }
+    if(!Number.isInteger(next)||!Number.isInteger(page.endLine)||next<=page.endLine)missing.add(page.path+' (first missing line '+next+')')
+  }
+  return [...missing]
+}
+
 export function inspectIndependent(run,args) {
   args=args||{}
   if(!run?.root || !run.enabled)return reject('Independent local evidence is unavailable.')
@@ -65,6 +84,7 @@ export function inspectIndependent(run,args) {
   else if(op==='read' && typeof args.path !== 'string')result=reject('read requires a source path.')
   else if(op==='grep' && (!args.path || !resolveInsideRoot(run.root,args.path)))result=reject('grep requires a bounded project-relative source directory or file.')
   else if(op.startsWith('git_'))result=gitEvidence(run.root,args)
+  else if(op==='read')result=toolRead(run.root,args,true)
   else result=executeReadOnlyTool(run.root,op,args)
   if(op==='grep' && result.ok)result={...result,text:String(result.text).split('\n').filter(line=>!privatePath(line.split(':')[0])).join('\n')}
   const row={tool:op,args:{...args},ok:result.ok===true&&!result.rejected,rejected:result.rejected===true,
@@ -72,7 +92,10 @@ export function inspectIndependent(run,args) {
     resultLines:String(result.text||'').split('\n').length,evidence:result.evidence||null}
   run.trace.push(row)
   run.onEvent?.({kind:'tool',tool:op,target:args.path||args.pattern||op,ok:row.ok})
-  return {ok:row.ok,text:result.text,...(row.resultAvailable?{evidenceRef:result.evidence.ref,sha256:result.evidence.sha256}:{}),remaining:inspectionLimit(run)-(run.trace.length-run.trace.filter(r=>r.tool===PROBE_TOOL).length)}
+  const ev=row.evidence
+  const resumeRead=ev?.deliveredEndLine>=ev?.startLine
+    ? {operation:'read',path:ev.path,startLine:ev.deliveredEndLine+1,endLine:ev.endLine} : null
+  return {ok:row.ok,text:result.text,...(resumeRead?{resumeRead}:{}),...(row.resultAvailable?{evidenceRef:result.evidence.ref,sha256:result.evidence.sha256}:{}),remaining:inspectionLimit(run)-(run.trace.length-run.trace.filter(r=>r.tool===PROBE_TOOL).length)}
 }
 
 // A reviewer may author a diagnostic program and run it, but never modify the

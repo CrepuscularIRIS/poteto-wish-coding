@@ -46,3 +46,32 @@ test('independent review denies shell, writes, out-of-root paths and credential 
   assert.equal(inspectIndependent(run,{operation:'read',path:'page.js'}).ok,false)
  }finally{rmSync(root,{recursive:true,force:true});rmSync(outside,{recursive:true,force:true})}
 })
+
+test('review reads cover the bot guide and recover longer selections only with matching, gapless pages',async()=>{
+ const {pendingReviewReads}=await import('../lib/advisor-investigation.js')
+ const {toolRead}=await import('../lib/read-tools.js')
+ const root=mkdtempSync(join(tmpdir(),'wish-review-pages-'))
+ try{
+  const path='guide.md',run={root,enabled:true,depth:'full',trace:[]}
+  const read=(startLine,endLine)=>inspectIndependent(run,{operation:'read',path,startLine,endLine})
+  const body=Array.from({length:500},(_,i)=>String(i+1)+'x'.repeat(80)).join('\n')
+  writeFileSync(join(root,path),body)
+  assert.equal(toolRead(root,{path}).evidence.selectionComplete,false)
+  assert.match(read(1,200).text,/200\| 200x/)
+  assert.deepEqual(pendingReviewReads(run.trace),[])
+  const {resumeRead}=read(1,500)
+  assert.ok(resumeRead.startLine>200&&resumeRead.startLine<500)
+  assert.equal(resumeRead.endLine,500)
+  read(resumeRead.startLine+1,500)
+  assert.equal(pendingReviewReads(run.trace).length,1)
+  writeFileSync(join(root,path),body+'changed')
+  read(resumeRead.startLine,resumeRead.startLine)
+  assert.equal(pendingReviewReads(run.trace).length,1)
+  writeFileSync(join(root,path),body)
+  read(resumeRead.startLine,resumeRead.startLine)
+  assert.deepEqual(pendingReviewReads(run.trace),[])
+  writeFileSync(join(root,path),'x'.repeat(30000))
+  assert.equal(read(1,1).resumeRead,undefined)
+  assert.equal(pendingReviewReads(run.trace).length,1)
+ }finally{rmSync(root,{recursive:true,force:true})}
+})

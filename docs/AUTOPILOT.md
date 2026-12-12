@@ -18,5 +18,13 @@
 
 - DS 工作区查询只提供 read、glob、grep。GitHub 查询单独使用匿名 HTTPS，限公开搜索及仓库读取。两个工具集分别在发送给模型与实际执行时检查。Goal Advisor 使用有界轨迹，Polish Advisor 使用当前图像。两者均无需用户的 MCP 注册表。
 - 独立子代理默认只获得 review_inspect。全面验收增加 review_probe。Linux 验证探针在 bubblewrap 中运行，每次只挂载已检查及显式指定的项目文件，项目只读，网络隔离；程序写在 /scratch。缺少沙箱或运行时，报告未验证。
-- UI 探针另需 Xvfb、D-Bus、AT-SPI 和受信任的 computer-use-linux。浏览器路径为 /opt/google/chrome。管理员通过 acceptanceUI.binary 和 acceptanceUI.sha256 明确指定二进制；每次运行检查摘要。MCP 使用私有 stdio，独立虚拟显示、临时 HOME、无宿主桌面登录态。截图可写入 /scratch/acceptance.png（最多 512 KiB），由 attachments 服务送回审查员。
+- UI 探针另需 Xvfb、D-Bus、AT-SPI 和受信任的 computer-use-linux。浏览器路径为 /opt/google/chrome。管理员通过 acceptanceUI.binary 和 acceptanceUI.sha256 明确指定二进制；每次运行检查摘要。MCP 使用私有 stdio，独立虚拟显示、临时 HOME、无宿主桌面登录态。浏览器探针可写入 /scratch/acceptance.png。桌面交互验收需要由宿主执行真实操作，单张截图不足以通过。
 - Goal 的整体通过仍由 Worker 对照全部原始要求与证据判断。单项通过、成功启动探针、M4 的美术建议或空的审查发现都不能确认整体完成。
+
+## 桌面交互验收
+
+1. 在 Goal 中写清目标窗口、预期操作和操作后能看到的结果。主会话调用 `consult_task({advisorRoute:"review",scope:"general",acceptanceSurface:"desktop",question})`，提供可在离线环境启动的项目文件和必要的启动说明。
+2. 独立审查员用 `review_inspect` 读取源码及说明。长选区会返回 `resumeRead`，按该参数补读。只有同一文件版本连续覆盖请求的行，才能消除截断提示。
+3. 审查员用 `review_probe` 的 `inputs` 指定依赖，`script` 在隔离桌面启动程序并等待控件就绪。每次探针可指定一个 `uiAction`，如 `{"appName":"Example","tool":"click","arguments":{"name":"Continue","role":"push button"}}`。另支持 `press_key` 和 `type_text`。
+4. 宿主通过 Computer Use 执行操作并保存前后两张 PNG（每张最多 512 KiB）。审查员对照界面变化，在验收项中引用成功的 `probe:` 回执。缺少操作、截图或证据关联时保持未完成。
+5. 已有实际操作证据但报告不完整时，同一版本允许一次显式证据复核。传入原 `recheckOf` 和 `subjectPaths`。后续代码修复需提供变更文件。Linux 隔离桌面结果仅覆盖本次验证的环境和交互。

@@ -319,8 +319,8 @@ function capText(text) {
   return s.slice(0, MAX_RESULT_CHARS) + '\n…(截断到 ' + MAX_RESULT_CHARS + ' 字，原 ' + s.length + ' 字)'
 }
 
-/** `read`：默认 200 行、>200KB 拒绝、结果 >4000 字截断。 */
-export function toolRead(root, args) {
+/** Only independent reviewers may request a larger, line-aligned page. */
+export function toolRead(root, args, reviewPage=false) {
   const a = args || {}
   const abs = resolveInsideRoot(root, a.path)
   if (!abs) return reject(REFUSE_OUTSIDE)
@@ -339,9 +339,20 @@ export function toolRead(root, args) {
     const slice = end >= start ? lines.slice(start - 1, end) : []
     const body = slice.map((line, i) => String(start + i).padStart(5, ' ') + '| ' + line).join('\n')
     const head = '文件 ' + String(a.path) + '（共 ' + lines.length + ' 行，返回 ' + start + '-' + end + '）'
-    const full=head+'\n'+body,text=capText(full)
+    const full=head+'\n'+body
+    let text=capText(full),deliveredEndLine
+    if(reviewPage===true){
+      const limit=24000
+      text=full
+      if(full.length>limit){
+        const prefix=full.slice(0,full.lastIndexOf('\n',limit))
+        deliveredEndLine=start+prefix.split('\n').length-2
+        text=deliveredEndLine<start ? 'Line exceeds review page size. Cannot verify this selection.'
+          : prefix+'\n[Truncated after line '+deliveredEndLine+'. Call review_inspect with resumeRead to finish the requested range.]'
+      }
+    }
     const ref='read:'+String(a.path).replaceAll(String.fromCharCode(92),'/')
-    return {...ok(text),evidence:{ref,path:String(a.path),sha256:createHash('sha256').update(bytes).digest('hex'),kind:'file',status:full===text?'ready':'truncated',selectionComplete:full===text,wholeFileComplete:start===1 && end===lines.length && full===text,startLine:start,endLine:end}}
+    return {...ok(text),evidence:{ref,path:String(a.path),sha256:createHash('sha256').update(bytes).digest('hex'),kind:'file',status:full===text?'ready':'truncated',selectionComplete:full===text,wholeFileComplete:start===1 && end===lines.length && full===text,startLine:start,endLine:end,...(deliveredEndLine===undefined?{}:{deliveredEndLine})}}
   } catch (e) {
     return ok('读取失败：' + String((e && e.message) || e))
   }

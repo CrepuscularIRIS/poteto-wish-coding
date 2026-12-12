@@ -1,5 +1,6 @@
 import { renderAdvisorVoice } from './advisor-voice.js'
 import { runReadOnlyToolLoop } from './read-tools.js'
+import { pendingReviewReads } from './advisor-investigation.js'
 import {traceReadMaterials,mergeReadMaterialVersions} from './advisor-read-materials.js'
 import {drainAdvisor,combineAdvisorUsage} from './advisor-stream.js'
 import { isRealUserInput, extractUserText } from './wire.js'
@@ -864,7 +865,12 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           parsed.reviewStatus='incomplete'
           parsed.report.limitations.push('审查期间实际读取的源码已变化或不可读：'+changedReadPaths.join('；'))
         }
-        if(liteReview&&(result.error||snapshot.truncated||(result.trace||[]).some(r=>r.evidence?.selectionComplete===false)))parsed.reviewStatus='incomplete'
+        if(liteReview){
+          const missing=pendingReviewReads(result.trace||[])
+          if(result.error||snapshot.truncated||missing.length)parsed.reviewStatus='incomplete'
+          if(snapshot.truncated)parsed.report.limitations.push('The original task snapshot was truncated.')
+          if(missing.length)parsed.report.limitations.push('Incomplete source reads: '+missing.join(', '))
+        }
         if(parsed.ok && stageSpec) parsed={...parsed,report:bindStageCheckIds(parsed.report,stageSpec.stage)}
         if(parsed.ok&&visualFirst){
           if(parsed.degraded){parsed={...parsed,partial:true,visualObservation:visualFirst.report,report:reconcileVisualReport(visualFirst.report,parsed.report)}}

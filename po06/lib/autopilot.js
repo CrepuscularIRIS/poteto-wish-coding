@@ -7,14 +7,16 @@ export const WORKFLOW = [
   'Choose the next action from what happened and what you can verify. A phase name alone does not call an advisor.',
   'On performance work, measure the baseline and remove redundant work. On cleanup, remove duplication under behavioral tests. On stateful code, probe invariants with counterexamples. On migration, preserve observed behavior and consult the original rationale before changing it.',
   'When resuming, summarize changes and pending decisions. When automating a human process, restate the desired outcome, existing workflow and exceptions. Cut steps that do not serve the goal. Explain decisions plainly; keep only comments that explain a non-obvious constraint.',
-  'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. TODO transitions and successful steps require no consultation.',
+  'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. The sidecar checks newly active work in a multi-item plan and a repeated failed command. Continue working while it runs.',
   'Goal: the Goal advisor supplies acceptance criteria on creation or changed objective. The Worker owns the plan and any user clarification.',
   'Finish: inspect real behavior and report evidence in plain language. For an existing render needing polish use consult_task(entry="improve",advisorRoute="polish",images=[...]) with a current preview. Apply changes and compare the same view.',
-  'Once a Goal is ready or the user requests independent acceptance, use consult_task(advisorRoute="review",scope="general") and supply the deliverables. Use acceptanceSurface=browser or desktop for UI. For a changed reviewed file, use recheckOf=reviewReceipt and subjectPaths for a targeted recheck. Ordinary changes use Worker verification. Report failed or untested criteria.',
+  'Before update_goal(complete), reconcile every original outcome, including omissions or substitutions, with actual delivery. For Goal or requested independent acceptance use consult_task(advisorRoute="review",scope="general",question="Check each Goal criterion against the deliverables and identify gaps") and supply the deliverables. Use acceptanceSurface=browser or desktop for UI. For a changed reviewed file, use recheckOf=reviewReceipt and subjectPaths for a targeted recheck. Ordinary changes use Worker verification. Report failed or untested criteria.',
 ].join('\n')
 
 export const WISH_RULE = 'If the outcome is ambiguous, restate it separately from the original request. When a professional would add something material, identify the missing decision and a primary source that could settle it. A simple request needs no extra question.'
 export const EVENT_PROMPTS = {
+  milestone: 'A new item is underway in a multi-item plan. Compare it with the user request, current evidence and domain references. Suggest at most one useful missing detail or cheaper check that could change this item. Stay silent with on_track for routine progress.',
+  'repeat-check': 'The same command failed twice. Use the recorded observation to propose one small test that distinguishes causes. Do not speculate about source you did not read.',
   lookup: 'Find the fact that changes this decision. Read an actual source. Give the location, what it establishes and any remaining uncertainty.',
   diagnose: 'Compare the two failed attempts at the same check. Suggest one small test whose result would distinguish the two explanations.',
   'goal-contract': 'For each requested outcome, say what to check, what result would count, and when to stop. Preserve the requested scope. Put the short contract in one [do] (Goal acceptance) block.',
@@ -35,7 +37,7 @@ export const SIGNAL_PARAMETERS = {
 }
 export function signalRequest(args,events,goal,failed) {
   const str=(value,cap)=>typeof value==='string'&&value.trim()&&value.length<=cap
-  if(!args||!Object.hasOwn(EVENT_PROMPTS,args.kind)||args.kind==='goal-contract'||!str(args.question,1000)||!str(args.decision,700))return {error:'specific-question-and-decision-required'}
+  if(!args||!SIGNAL_PARAMETERS.properties.kind.enum.includes(args.kind)||!str(args.question,1000)||!str(args.decision,700))return {error:'specific-question-and-decision-required'}
   const {kind,question,decision}=args
   if(kind==='lookup'){
     const source=args.source??'workspace'
@@ -71,14 +73,15 @@ export function signalRequest(args,events,goal,failed) {
 export function recheckPlan(previous,id,targets,currentHash){
   if(!previous||previous.id!==id)return {error:'current-review-receipt-required'}
   const pending=previous.pending
-  if(!pending.length)return {error:'no-open-review-items'}
+
   if(!Array.isArray(targets)||!targets.length||targets.length>8)return {error:'changed-subject-paths-required'}
   const versions=[]
   for(const path of [...new Set(targets)].sort()){
     const before=previous.sources.find(s=>s.path===path)
     const after=currentHash(path)
-    if(!before||!after)return {error:'version-bound-review-input-required'}
-    if(before.sha256!==after)versions.push({path,sha256:after})
+    if(!before&&!pending.length)return {error:'no-open-review-items'}
+    if(!after)return {error:'version-bound-review-input-required'}
+    if(before?.sha256!==after)versions.push({path,sha256:after})
   }
-  return versions.length?{pending,versions}:{error:'reviewed-version-unchanged'}
+  return versions.length?{pending:pending.length?pending:['Recheck previously inspected files after changes'],versions}:{error:pending.length?'reviewed-version-unchanged':'no-open-review-items'}
 }

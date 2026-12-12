@@ -69,7 +69,8 @@ test('installed adviser tool routes normalized tasks independently of the explai
   if(names.every(n=>n==='tools'||n==='llm'))return effect(()=>cb({tools,llm,effect}));return ()=>{}},get:name=>name==='tools'?tools:null}
  try{
   const mod=await import('../lib/index.js?stage-registration')
-  mod.apply(ctx,{advisorModels:{advisor:{provider:"fixture-provider",model:"fast-advisor",reasoningEffort:"high"},worker:{provider:"fixture-provider",model:"worker-context",reasoningEffort:"high"},investigate:{provider:"fixture-provider",model:"long-planner",reasoningEffort:"high"},review:{provider:"fixture-provider",model:"code-auditor",reasoningEffort:"medium"}}})
+  const config={advisorModels:{advisor:{provider:"fixture-provider",model:"fast-advisor",reasoningEffort:"high"},worker:{provider:"fixture-provider",model:"worker-context",reasoningEffort:"high"},investigate:{provider:"fixture-provider",model:"long-planner",reasoningEffort:"high"},review:{provider:"fixture-provider",model:"code-auditor",reasoningEffort:"medium"}}}
+  mod.apply(ctx,config)
   assert.ok(defs.has('consult_task'));assert.ok(!defs.has('advisor_stage'),'legacy stages are not registered by default')
   assert.ok(typeof mod.adapter.reviewFeedback==='function')
   assert.ok(defs.get('consult_task').parameters.properties.taskId)
@@ -144,7 +145,19 @@ test('installed adviser tool routes normalized tasks independently of the explai
   assert.equal((await consult(request)).reason,'active-native-goal-required')
   session.append('goal/change',{kind:'goal/change',goal,roundsStarted:0})
   session.append('user/message',{source:{kind:'goal',goalId:goal.id,revision:1,round:1},content:[{type:'text',text:'Continue native goal.'}]})
-  const actual=await consult(request)
+  config.metaSupervisor=true
+  session.header.agentPreset='ptc'
+  const close=()=>guards[0]({name:'update_goal',arguments:{action:'complete'},agent:{session}})
+  assert.match(close(),/consult_task/)
+  assert.equal(guards[0]({name:'update_goal',arguments:{action:'blocked'},agent:{session}}),undefined)
+  const actual=await consult({...request,currentResult:'Worker reports tests passed; verify independently.'})
+  const packet=JSON.parse(children.at(-1).prompt.find(b=>b.text?.startsWith('{"mode":')).text)
+  assert.match(packet.workerSummaryToVerify,/verify independently/)
+  assert.equal(packet.currentResult,undefined)
+  assert.equal(packet.nativeEvidence.find(r=>r.ref==='native:goal').goal.id,goal.id)
+  assert.match(close(),/unresolved items/)
+  config.metaSupervisor=false
+  assert.equal(close(),undefined)
   assert.equal(actual.model,'fixture-provider/code-auditor',JSON.stringify(actual))
   assert.equal(actual.reviewDepth,'full')
   const locallySupported=actual.independentInspection.probes.some(p=>p.exitCode===0)

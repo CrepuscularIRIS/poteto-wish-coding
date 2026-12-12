@@ -13,6 +13,6 @@ The signal is an observable condition. The keyword names the next action. The Wo
 | Polish | An existing visual artifact has a current screenshot or software preview and needs finishing | The visual advisor recommends one change to compare in the same view. The Worker implements it. |
 | Review / Recheck | A Goal is ready for acceptance, or the user requests independent review | The reviewer inspects the evidence. Comprehensive checks include an executable probe. A targeted recheck uses the earlier receipt and changed paths. |
 
-Tool counts, elapsed time and TODO transitions alone do not request an advisor. Role names identify configurable slots. The prompt revision is `poteto-wish-2`; existing clients retain the v3 Wish JSON contract and the `autopilot_signal` and `consult_task` tool names.
+A newly active item in a multi-item plan or a repeated failed command starts one asynchronous advisor check. Rewriting an unchanged list, tool counts and elapsed time do not trigger it. A native Goal needs its independent review receipt before the Worker can close it. Role names identify configurable slots. The prompt revision is `poteto-wish-2`; existing clients retain the v3 Wish JSON contract and the `autopilot_signal` and `consult_task` tool names.
 
 [Runtime workflow](../po06/lib/autopilot.js) · [Prompt sources and tool permissions](AUTOPILOT.md)

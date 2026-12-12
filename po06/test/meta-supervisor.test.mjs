@@ -422,3 +422,50 @@ test('explicit fact lookup queues once, shares result, and suppresses stale deli
  assert.equal(f.calls.length,1);assert.match(f.supervisor.request(f.session,q).result,/cleanup.js/)
  f.user('another task');assert.equal(f.supervisor.take(f.session).length,0)
 })
+
+test('strict PTC automatically reviews multi-item transitions and delivers once without a Worker signal',async()=>{
+ const f=fixture({strictEvents:true})
+ f.user('improve six scenes')
+ f.response(async()=>'[do] (timing) Check that the player can hear the beat.')
+ const plan={todos:[{content:'Build the timing game',status:'in_progress'},{content:'Check interactions',status:'pending'}]}
+ f.emit('todo/write',plan);f.step();await f.flush()
+ assert.equal(f.calls[0].reason,'milestone')
+ assert.deepEqual(f.calls[0].payload.trigger.active,['Build the timing game'])
+ assert.match(f.supervisor.take(f.session)[0].text,/hear the beat/)
+ f.emit('todo/write',plan);f.step();await f.flush()
+ assert.equal(f.calls.length,1);assert.deepEqual(f.supervisor.take(f.session),[])
+})
+
+test('repeated failure dispatches once, even without a TODO, and unrelated errors do not pair',async()=>{
+ const f=fixture({strictEvents:true});f.user('repair package')
+ const fail=command=>{f.emit('tool/ptc-dispatch',{name:'bash',arguments:{command},isError:true,content:[{type:'text',text:'exit code 2'}]});f.step()}
+ fail('a');fail('b');await f.flush();assert.equal(f.calls.length,0)
+ fail('b');await f.flush();fail('b');await f.flush()
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].reason,'repeat-check')
+})
+
+test('after a hot reload an interrupted Goal contract gets one recovery attempt',async()=>{
+ const events=[{seq:1,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'restore'}]}},{seq:2,type:'goal/change',data:{goal:{id:'g',revision:1,phase:'active',objective:'Restore service'}}}]
+ const rows=[{role:'kimi',reason:'goal-contract',goalId:'g',revision:1,runId:'lost',status:'start'}]
+ for(const expected of [1,0]){
+  const calls=[],session={id:'s',snapshotEvents:()=>events}
+  const m=createMetaSupervisor({strictEvents:true,restore:()=>rows,routeFor:fixtureRoute,infer:async x=>{calls.push(x);return 'on_track'}})
+  m.observe(session,{seq:3,type:'tool/result',data:{}});m.observe(session,{seq:4,type:'step/end',data:{}})
+  await new Promise(r=>setImmediate(r));assert.equal(calls.length,expected)
+  rows.push({...rows[0],status:'complete'});m.dispose()
+ }
+})
+
+test('a late milestone reply is not delivered to the next work item',async()=>{
+ const f=fixture({strictEvents:true});let resolve
+ f.response(()=>new Promise(r=>{resolve=r}))
+ f.user('finish two items')
+ f.emit('todo/write',{todos:[{content:'one',status:'in_progress'},{content:'two',status:'pending'}]})
+ f.step();await f.flush()
+ f.emit('todo/write',{todos:[{content:'one',status:'completed'},{content:'two',status:'in_progress'}]})
+ resolve('[do] (one) Check the first item.');await f.flush()
+ assert.deepEqual(f.supervisor.take(f.session),[])
+ f.step();await f.flush();assert.equal(f.calls.length,2)
+ resolve('[do] (two) Check the second item.');await f.flush()
+ assert.equal(f.supervisor.take(f.session)[0].text,'Check the second item.')
+})

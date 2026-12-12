@@ -346,6 +346,14 @@ async function* streamSubagentReview(subagents, parent, childId, { system, messa
 }
 
 /** Retire routine model verification; old whole-Goal verify means one final review. */
+function reviewKey(sid,goal,sourceRequestId){
+  const identity=goal?[sid,'goal',goal.id,goal.revision,goal.objective]:[sid,sourceRequestId]
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,32)
+}
+function readReceipt(path){
+  try{return JSON.parse(readFileSync(path,'utf8'))}catch{return null}
+}
+
 export function normalizeFinalReviewRequest(args={}) {
   if ((args.entry===undefined?args.mode==='review_result':args.entry==='verify') && args.taskType==='long_horizon'
       && (!args.advisorRoute||['default','architecture'].includes(args.advisorRoute))
@@ -2317,7 +2325,7 @@ export function apply(ctx, config) {
         const {text,request,...metadata}=row
         if(request){metadata.requestRecorded=backgroundRequests.add(row);metadata.lensName=request.lensName||null}
         appendWireLog({trigger:'meta-supervisor',...metadata})
-        if(text||row.status==='start')try{appendFileSync(join(DSH_HOME,'po06-supervisor-notes.jsonl'),JSON.stringify({...metadata,...(text?{text}:{})})+'\n',{mode:0o600})}catch{}
+        if(text||row.status==='start'||row.role==='kimi')try{appendFileSync(join(DSH_HOME,'po06-supervisor-notes.jsonl'),JSON.stringify({...metadata,...(text?{text}:{})})+'\n',{mode:0o600})}catch{}
       },
     })
     metaSupervisor=supervisor
@@ -2510,13 +2518,14 @@ let syncAdvisorToolsRef=null
           const sourceRequestId = adapter.capability.taskContext(session)?.sourceRequestId
           if (!goal && !sourceRequestId) return { ok: false, reason: 'current-human-request-unavailable' }
           // Stable native Goal identity prevents a previous Goal from spending this Goal's final review.
-          const key = createHash('sha256').update(JSON.stringify(goal ? [sid,'goal',goal.id,goal.objective] : [sid,sourceRequestId])).digest('hex').slice(0, 32)
+          const key = reviewKey(sid,goal,sourceRequestId)
           const receiptPath=join(DSH_HOME,'autopilot-reviews',key+'.json')
           let suffix='', previous=null
           if(args.recheckOf){
             if(!finalReview||!fullGoalReview)return {ok:false,reason:'independent-acceptance-required'}
-            try{previous=JSON.parse(readFileSync(receiptPath,'utf8'))}catch{}
-            const plan=recheckPlan(previous,args.recheckOf,args.subjectPaths,path=>captureReviewSubjects([path],{root:runtime.cwd,enabled:runtime.readTools}).subjects[0]?.sha256)
+            previous=readReceipt(receiptPath)
+            const hash=path=>captureReviewSubjects([path],{root:runtime.cwd,enabled:runtime.readTools}).subjects[0]?.sha256
+            const plan=recheckPlan(previous,args.recheckOf,args.subjectPaths,hash)
             if(plan.error)return {ok:false,reason:plan.error}
             suffix='-'+createHash('sha256').update(JSON.stringify(plan.versions)).digest('hex').slice(0,16)
             runtime.playbook+='\nTargeted recheck only: independently verify these previously open items and regressions directly affected by the changed files. '+JSON.stringify(plan)
@@ -2532,9 +2541,9 @@ let syncAdvisorToolsRef=null
             saveReview:fullGoalReview?(report)=>{
               const sources=new Map((previous?.sources||[]).map(row=>[row.path,row]))
               for(const r of independentRun.trace)if(r.resultAvailable&&r.evidence?.sha256)sources.set(r.evidence.path,{path:r.evidence.path,sha256:r.evidence.sha256})
-              const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.report?.limitations||[])]
+              const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.reviewStatus==='incomplete'?report.report?.limitations||[]:[])]
               if(report.reviewStatus==='incomplete'&&!pending.length)pending.push('Incomplete independent inspection')
-              const id=childId, receipt={id,sources:[...sources.values()],pending}
+              const id=childId, receipt={id,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               return id
@@ -2625,6 +2634,25 @@ let syncAdvisorToolsRef=null
         if(pluginConfig.metaSupervisor===true&&session&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'
           && (exec.name==='ego_browser'||exec.name?.startsWith('mcp__computer_use__'))&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).injectPacket===true&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).advisor!==false&&adapter.enableGate?.ensure(String(session.id))?.enabled===true)
           return 'Use independent acceptance with acceptanceSurface=browser or desktop in the isolated reviewer.'
+        if(exec.name==='update_goal' && exec.arguments?.action==='complete' && session && !isSubagentSession(session)
+          && pluginConfig.metaSupervisor===true && pluginConfig.legacyStageReviews!==true
+          && (adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'){
+          const sid=String(session.id),pol=readPolicy({home:DSH_HOME,sessionId:sid})
+          if(pol.injectPacket && pol.advisor!==false && adapter.enableGate?.ensure(sid)?.enabled===true){
+            const goal=nativeGoalContext(session.snapshotEvents())
+            if(goal){
+              const path=join(DSH_HOME,'autopilot-reviews',reviewKey(sid,goal)+'.json')
+              const receipt=readReceipt(path)
+              if(!receipt || receipt.goalRevision!==goal.revision)
+                return 'Before closing this Goal, call consult_task({advisorRoute:"review",scope:"general",question:"Compare every original Goal outcome with the actual deliverables. Identify anything omitted or substituted."}). Supply current project evidence. A generic subagent cannot provide this receipt.'
+              const changed=(receipt.sources||[]).filter(row=>row.sha256!==captureReviewSubjects([row.path],{root:resolveSessionCwd(session),enabled:pol.readTools===true}).subjects[0]?.sha256)
+              if(changed.length && !receipt.pending?.length)
+                return 'Inspected files changed after review. Use consult_task with recheckOf='+receipt.id+' and subjectPaths for changed evidence: '+changed.slice(0,8).map(r=>r.path).join(', ')
+              if(receipt.reviewStatus!=='no-findings' || receipt.pending?.length)
+                return 'Independent Goal review has unresolved items: '+(receipt.pending||[]).slice(0,4).join('; ').slice(0,800)+'. Correct and recheck with consult_task, recheckOf='+receipt.id+' and subjectPaths for changed evidence. If the Goal cannot be met, report the remaining gap.'
+            }
+          }
+        }
         if(exec.name===INSPECT_TOOL||exec.name===PROBE_TOOL)return '此工具仅供独立审查/调查子代理使用。'
         if (exec.name === 'subagent' || exec.name === 'subagent_fork') {
           const model = exec.arguments?.model ?? exec.agent?.options?.model

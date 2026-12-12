@@ -9,7 +9,7 @@ The signal is an observable condition. The keyword names the next action. The Wo
 | Plan / Build | The facts needed for the next decision are available | The Worker inspects known files, implements a small change and checks observable behavior. |
 | Lookup | A missing fact could change a named decision | The background advisor receives a question, the decision and a source. Choose the workspace or public GitHub. |
 | Diagnose | Two attempts at the same check failed and the shared premise remains unresolved | The background advisor proposes an experiment that can distinguish the causes. |
-| Goal contract / Recover | A native Goal is created or materially revised. Recovery additionally needs a later observation and its consequence for the Goal. | The Goal advisor supplies acceptance criteria or identifies the earliest step to revisit. |
+| Goal contract / Recover | A complex native Goal is created, materially revised or grows to four plan items. Recovery additionally needs a later observation and its consequence for the Goal. | The Goal advisor supplies acceptance criteria or identifies the earliest step to revisit. |
 | Polish | An existing visual artifact has a current screenshot or software preview and needs finishing | The visual advisor recommends one change to compare in the same view. The Worker implements it. |
 | Review / Recheck | A Goal is ready for acceptance, or the user requests independent review | The reviewer inspects the evidence. Comprehensive checks include an executable probe. A targeted recheck uses the earlier receipt and changed paths. |
 

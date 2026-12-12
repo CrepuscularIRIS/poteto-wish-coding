@@ -63,6 +63,12 @@ function resultSignal(e) {
   if((e.type==='tool/result'||['bash','posix','run_code','exec'].includes(d.name))&&/^Error:|^FAILED\s+|\bexit(?: code|_code|=)\s*[1-9]/im.test(text.slice(-2500)))return 'tool-failure'
   return ''
 }
+function needsContract(goal,todos){
+  const objective=String(goal?.objective||'')
+  if(/单项(?:独立)?(?:真实)?验收|仅验收|只验收|single[- ]check/i.test(objective))return false
+  return todos.length>=4 || /跨模块|多阶段|多里程碑|长程|架构|迁移|分批上线|回滚方案|cross[- ]module|multi[- ]phase|architecture|migration|rollout|long[- ]horizon/i.test(objective)
+}
+
 export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,enabled=()=>true,log=()=>{},restore=()=>[],now=Date.now,flashEvery=10,flashMs=2*60_000,flashFirst=3,flashGap=2,store=createProposalStore(),lenses=createLensRegistry(),notify=()=>{},kimiStartMs=10*60*60_000,kimiMs=10*60*60_000,kimiMax=3,routeFor=()=>null}={}) {
   const states=new Map()
   let disposed=false
@@ -129,7 +135,7 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
       const starts=history.filter(row=>row.goalId===g.id&&row.revision===g.revision&&row.reason==='goal-contract'&&row.status==='start')
       const last=starts.at(-1)
       const finished=history.some(row=>starts.some(start=>start.runId===row.runId)&&['complete','do','note','on_track'].includes(row.status))
-      if(!finished && (!last || !history.some(row=>row.runId===last.runId&&['failed','invalid-output'].includes(row.status)))){
+      if((last||needsContract(g,s.todos)) && !finished && (!last || !history.some(row=>row.runId===last.runId&&['failed','invalid-output'].includes(row.status)))){
         s.restoreContract=true
         s.contractRetryAt=starts.length>1 ? (Number(last.time)||0)+120000 : 0
       }
@@ -258,12 +264,17 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
       const contractChanged=d.goal?.id!==s.goal?.id || d.goal?.objective!==s.goal?.objective
       s=goalChange(s,d.goal,Number(d.createdAt)||time);states.set(sid,s)
       if(!isGoalActive(s.goal))cancel(s)
-      else if(strictEvents&&contractChanged)launch(session,s,'kimi','goal-contract',time)
+      else if(strictEvents&&contractChanged){
+        s.restoreContract=false
+        if(needsContract(s.goal,s.todos))launch(session,s,'kimi','goal-contract',time)
+      }
       return
     }
     if(s.goal&&!isGoalActive(s.goal)||!s.humanId&&!isGoalActive(s.goal))return
     if(e.type==='todo/write'){
-      const next=todosOf(d),changed=transition(s.todos,next);s.todos=next
+      const next=todosOf(d),changed=transition(s.todos,next)
+      if(strictEvents&&isGoalActive(s.goal)&&!s.role.kimi.count&&!s.restoreContract&&!needsContract(s.goal,s.todos)&&needsContract(s.goal,next))s.restoreContract=true
+      s.todos=next
       const complete=next.length>0&&next.every(t=>t.status==='completed')
       if(!complete)s.finalReady=false
       else if(!s.todosComplete)s.finalReady=true

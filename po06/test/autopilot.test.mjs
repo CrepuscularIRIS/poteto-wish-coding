@@ -54,3 +54,29 @@ test('desktop and browser Goal acceptance requires a user-facing interaction in 
  assert.equal(goalAcceptanceSurface('Click the settings control on the web page.'),'browser')
  assert.equal(goalAcceptanceSurface('Compile the CLI and run unit tests on Windows.'),null)
 })
+
+test('UI evidence follows requested Chinese interactions, ignoring negations and incidental OS names',async()=>{
+ const {goalAcceptanceSurface}=await import('../lib/autopilot.js')
+ assert.equal(goalAcceptanceSurface('网页点击提交并确认成功'),'browser')
+ assert.equal(goalAcceptanceSurface('Windows 桌面点击按钮并确认弹窗消失'),'desktop')
+ assert.equal(goalAcceptanceSurface('在 Windows 上用浏览器验收网页'),'browser')
+ assert.equal(goalAcceptanceSurface('仅修改 Windows 文档，不做桌面验收'),null)
+})
+
+test('release binaries are fingerprinted without widening the normal material limit',async()=>{
+ const {captureReviewSubjects,reviewSubjectsCurrent,artifactHash}=await import('../lib/advisor-subjects.js')
+ const root=mkdtempSync(join(tmpdir(),'release-'))
+ try{
+  const path='release.AppImage',opts={enabled:true,root}
+  writeFileSync(join(root,path),Buffer.alloc(3*1024*1024))
+  assert.equal(captureReviewSubjects([path],opts).ok,false)
+  const x=captureReviewSubjects([path],{...opts,large:true})
+  assert.equal(x.ok,true)
+  assert.equal(reviewSubjectsCurrent(x.subjects,opts),true)
+  const r=await runIndependentProbe({...opts,depth:'full',trace:[]},{inputs:[path],script:'test -s release.AppImage',description:'verify binary'})
+  if(r.completed)assert.equal(r.inputs[0].sha256,x.subjects[0].sha256)
+  writeFileSync(join(root,path),'replacement')
+  assert.equal(reviewSubjectsCurrent(x.subjects,opts),false)
+  assert.equal(artifactHash(root,'../private'),null)
+ }finally{rmSync(root,{recursive:true,force:true})}
+})

@@ -405,10 +405,10 @@ test('Autopilot native events are silent for routine work and bind contracts to 
  f.user('build');f.todo()
  for(let i=0;i<80;i++){f.advance(3600000);f.step()}
  await f.flush();assert.equal(f.calls.length,0)
- f.goal();f.goal();await f.flush()
+ f.goal(1,'Cross-module migration');f.goal(1,'Cross-module migration');await f.flush()
  assert.equal(f.calls.length,1);assert.equal(f.calls[0].payload.reason,'goal-contract')
  assert.equal(f.supervisor.take(f.session).length,1)
- f.goal(2,'New approved objective');await f.flush()
+ f.goal(2,'New approved architecture');await f.flush()
  assert.equal(f.calls.length,2);assert.equal(f.supervisor.take(f.session).length,1)
 })
 test('explicit fact lookup queues once, shares result, and suppresses stale delivery after new input',async()=>{
@@ -473,10 +473,10 @@ test('a late milestone reply is not delivered to the next work item',async()=>{
 test('PTC preserves the queued first milestone when the same step creates its Goal after the TODO',async()=>{
  const f=fixture({strictEvents:true});f.user('verify both flags')
  f.emit('todo/write',{todos:[{content:'Inspect flags',status:'in_progress'},{content:'Check membership',status:'pending'}]})
- f.goal();f.step();await f.flush()
+ f.goal(1,'Cross-module migration');f.step();await f.flush()
  assert.deepEqual(f.calls.map(x=>x.reason),['goal-contract','milestone'])
  assert.deepEqual(f.calls[1].payload.trigger.active,['Inspect flags'])
- assert.equal(f.calls[1].payload.currentGoal,'Original Goal')
+ assert.equal(f.calls[1].payload.currentGoal,'Cross-module migration')
  f.step();await f.flush();assert.equal(f.calls.length,2)
 })
 
@@ -495,4 +495,13 @@ test('reload recovers twice-interrupted contracts and the current unobserved mil
  assert.deepEqual(await resume(),['goal-contract','milestone'])
  rows.push({...rows[2],status:'on_track'},{role:'flash',status:'start',reason:'milestone',goalId:'g',revision:1,question:{todos:['current check']}})
  assert.deepEqual(await resume(),[])
+})
+
+test('simple Goal stays local until its plan expands, then obtains one contract',async()=>{
+ const f=fixture({strictEvents:true})
+ f.user('review');f.goal(1,'网页点击提交并确认成功');f.step();await f.flush()
+ assert.equal(f.calls.length,0)
+ const todos=['api','ui','deploy','observe'].map(content=>({content,status:'pending'}))
+ for(let n=0;n<2;n++){f.emit('todo/write',{todos});f.step();await f.flush()}
+ assert.equal(f.calls.filter(c=>c.reason==='goal-contract').length,1)
 })

@@ -639,7 +639,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           ui('patch', { coverage: coverageState })
         }
         if(!stageSpec&&args.mode==='review_result'&&policy.scope!=='delivery'){
-          const captured=captureReviewSubjects([...(args.subjectPaths||[]),...(args.artifacts||[])],{root:runtime.cwd,enabled:runtime.readTools===true})
+          const captured=captureReviewSubjects([...(args.subjectPaths||[]),...(args.artifacts||[])],{root:runtime.cwd,enabled:runtime.readTools===true,large:fullGoalReview})
           declaredSubjects=captured.subjects;if(!captured.ok)return{ok:false,reason:captured.reason,subjects:declaredSubjects}
         }
         const ids = new Set(snapshot.records.map(r => r.id))
@@ -810,7 +810,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           const run=runtime.independentRun,trace=run.trace.slice()
           const reads=trace.filter(row=>row.tool==='read'&&row.ok&&row.resultAvailable&&row.evidence?.sha256)
           for(const row of reads){ids.add(row.evidence.ref);resultIds.add(row.evidence.ref)}
-          independentInspection={role:runtime.investigation?'investigator':'reviewer',toolCalls:trace.length,successfulReads:reads.length,paths:[...new Set(reads.map(row=>row.evidence.path))],...(fullGoalReview?{depth:'full',probes:trace.filter(row=>row.probe).map(row=>row.probe)}:{depth:'lite'})}
+          independentInspection={...(run.codexThreadId?{codexThreadId:run.codexThreadId,codexProjectId:run.codexProjectId}:{}),role:runtime.investigation?'investigator':'reviewer',toolCalls:trace.length,successfulReads:reads.length,paths:[...new Set(reads.map(row=>row.evidence.path))],...(fullGoalReview?{depth:'full',probes:trace.filter(row=>row.probe).map(row=>row.probe)}:{depth:'lite'})}
           result={...result,trace,toolCalls:trace.length,...(run.usageKnownCalls?{usageSum:run.usageSum,usageKnownCalls:run.usageKnownCalls,usageUnknownCalls:run.usageUnknownCalls||0,usageComplete:!run.usageUnknownCalls}:{})}
         }
         // 超时/取消时**先看已经产出的文本**，别急着回 reason（partial 处理见下方）。
@@ -853,7 +853,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
             parsed.report.limitations.push('有目标判据被判失败但未给出对应问题与原因。')
           }
           const surface=args.acceptanceSurface
-          if(['browser','desktop'].includes(surface)&&!probes.some(p=>p.surface===surface&&p.exitCode===0&&p.afterAttachment&&(surface!=='desktop'||(p.uiAction&&p.beforeAttachment))&&parsed.report.reviewCoverage.some(c=>c.status==='verified'&&c.evidenceRefs.includes(p.ref)))){
+          if(['browser','desktop'].includes(surface)&&!probes.some(p=>p.surface===surface&&p.exitCode===0&&p.afterAttachment&&p.uiAction&&p.beforeAttachment&&parsed.report.reviewCoverage.some(c=>c.status==='verified'&&c.evidenceRefs.includes(p.ref)))){
             parsed.reviewStatus='incomplete';parsed.report.limitations.push('No successful independent probe bound to the requested UI surface.')
           }
           if(!liteCurrentRefs.length||!probes.length||!parsed.report.reviewCoverage.some(c=>c.evidenceRefs.some(r=>r.startsWith('probe:')))||!coverage.length||parsed.report.reviewCoverage.length!==coverage.length||parsed.report.reviewCoverage.some(c=>c.status==='unverified')){
@@ -967,7 +967,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
           if(liteReview)output.reviewStatus='incomplete'
         }
       }
-      if(saveReview&&!output.reviewScopeChanged){try{output.reviewReceipt=saveReview(output)}catch{output.reviewReceiptProblem='receipt-storage-unavailable'}}
+      if(saveReview&&!output.reviewScopeChanged&&output.ok&&!output.partial){try{output.reviewReceipt=saveReview(output)}catch{output.reviewReceiptProblem='receipt-storage-unavailable'}}
       output = { ...output, entry: args.entry }   // 入口随结果一起返回（用户要求"只讲入口"）
       if (stageSpec) {
         try {

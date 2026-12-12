@@ -24,10 +24,12 @@
       polish:
         provider: litellm
         model: MiniMax-M4
-      review:
-        provider: litellm
-        model: gpt-6.2-sol
-        reasoningEffort: medium
+      # Without codexReview, configure advisorModels.review for native DSH reviews.
+
+    codexReview:
+      binary: /usr/lib/chatgpt/resources/codex
+      model: gpt-6.2-sol
+      reasoningEffort: high
 
     # Optional: only enable the narrow recovery adapter for a model with this known behavior.
     # workerRecovery: {provider: litellm, model: "glm-5.4[1m]"}

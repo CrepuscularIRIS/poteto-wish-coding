@@ -1,3 +1,4 @@
+import {artifactHash} from './advisor-subjects.js'
 // Independent reviewer/investigator tool: local source evidence, never a shell.
 import { spawnSync, execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -137,7 +138,7 @@ function probeMounts(run,probe){
  return [...args,'--','/bin/bash','-c','set -eu; mkdir -p -m 700 /scratch/runtime; mkdir -p /tmp/.X11-unix; '+ 'exec "$@"','probe',...prefix,'/bin/bash','-c',setup+'printf "%s\n" __WISH_REVIEW_PROBE_STARTED__; '+collect,'review-probe']
 }
 const probeImageAllowed=args=>['desktop','browser'].includes(args.surface)
-export async function runIndependentProbe(run,args,{signal}={}){
+export async function runIndependentProbe(run,args,{signal,onImage}={}){
  if(!run?.enabled||run.depth!=='full'||!run.root)return reject('Only the active full Goal reviewer can execute probes.')
  if(typeof args?.description!=='string'||!args.description.trim()||typeof args?.script!=='string'||!args.script.trim()||args.script.length>16000)return reject('Provide a specific description and a bounded verification script.')
  if(args.uiAction && (!['desktop','browser'].includes(args.surface)||!['click','press_key','type_text'].includes(args.uiAction.tool)||!args.uiAction.arguments||typeof args.uiAction.arguments!=='object'||Array.isArray(args.uiAction.arguments)||JSON.stringify(args.uiAction).length>4000))return reject('Invalid Computer Use action.')
@@ -149,6 +150,8 @@ export async function runIndependentProbe(run,args,{signal}={}){
  const heartbeat=setInterval(()=>run.onActivity?.(),10000);heartbeat.unref?.()
  try{
    const command=probeMounts(run,args)
+   const inputs=[...new Set(args.inputs||[])].map(path=>({path,sha256:artifactHash(run.root,path)}))
+   if(inputs.some(row=>!row.sha256))throw Error('probe-input-unavailable')
    result=await new Promise(resolve=>execFile('/usr/bin/bwrap',[...command,args.script,...(args.uiAction?[JSON.stringify(args.uiAction)]:[])],{encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024,signal},(error,stdout,stderr)=>{
      let raw=String(stdout),actionResult
      if(args.uiAction && !error){
@@ -161,6 +164,8 @@ export async function runIndependentProbe(run,args,{signal}={}){
      const exitCode=launched?(error?typeof error.code==='number'?error.code:null:0):null
      resolve({launched,exitCode,actionResult,image:png||null,stdout:body.slice(0,24000),stderr:String(stderr).slice(0,12000),...(!launched||exitCode===null?{reason:error?.code||'sandbox-unavailable'}:{})})
    }))
+   if(inputs.some(row=>artifactHash(run.root,row.path)!==row.sha256))throw Error('probe-input-changed')
+   result.inputs=inputs
  }catch(error){result={launched:false,exitCode:null,stdout:'',stderr:String(error.message),reason:'sandbox-unavailable'}}
  finally{clearInterval(heartbeat);run.probeRunning=false}
  const actionResult=result.actionResult;delete result.actionResult
@@ -169,13 +174,13 @@ export async function runIndependentProbe(run,args,{signal}={}){
    if(!encoded||!probeImageAllowed(args)||!run.attachments)return
    const data=Buffer.from(encoded,'base64')
    if(data.length<=524288&&data.subarray(0,8).toString('hex')==='89504e470d0a1a0a'){
-     try{return await run.attachments.saveImage({data,mediaType:'image/png',name})}catch{}
+     try{const attachment=await run.attachments.saveImage({data,mediaType:'image/png',name});onImage?.(data);return attachment}catch{}
    }
  }
  const beforeAttachment=await save(actionResult?.before,'acceptance-before.png')
  const attachment=await save(actionResult?.after||encoded,'acceptance.png')
  const completed=result.launched&&Number.isInteger(result.exitCode)
- const receipt={ref,surface:args.surface||'code',scriptSha256:createHash('sha256').update(args.script).digest('hex'),description:args.description.slice(0,500),...(attachment?{afterAttachment:attachment}:{}),...(beforeAttachment&&attachment&&actionResult?.tool===args.uiAction?.tool?{beforeAttachment,uiAction:actionResult.tool}:{}),...result,completed,ms:Date.now()-started}
+ const receipt={ref,surface:args.surface||'code',scriptSha256:createHash('sha256').update(args.script).digest('hex'),description:args.description.slice(0,500),...(attachment?{afterAttachment:attachment}:{}),...(beforeAttachment&&attachment&&actionResult.before!==actionResult.after&&actionResult?.tool===args.uiAction?.tool?{beforeAttachment,uiAction:actionResult.tool}:{}),...result,completed,ms:Date.now()-started}
  run.trace.push({tool:PROBE_TOOL,args:{description:receipt.description,scriptSha256:receipt.scriptSha256},ok:completed,resultAvailable:completed,evidence:null,probe:{...receipt,stdout:receipt.stdout.slice(0,2500),stderr:receipt.stderr.slice(0,2500)}})
  run.onEvent?.({kind:'tool',tool:PROBE_TOOL,target:receipt.description,ok:completed&&receipt.exitCode===0,ms:receipt.ms})
  return {ok:completed,...receipt,...(attachment?{attachment}:{}),remaining:PROBE_LIMIT-attempts-1}

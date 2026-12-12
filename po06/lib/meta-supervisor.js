@@ -76,7 +76,7 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
     s.running={};s.pending={}
   }
   function reset(s,{keepGoal=false}={}) {
-    const resumeContract=keepGoal&&s.running.kimi?.contract===true&&s.role.kimi.count===1
+    const resumeContract=keepGoal&&s.running.kimi?.contract===true
     cancel(s)
     const next=fresh()
     next.restoreContract=resumeContract
@@ -128,9 +128,19 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
     if(strictEvents && isGoalActive(g)){
       const starts=history.filter(row=>row.goalId===g.id&&row.revision===g.revision&&row.reason==='goal-contract'&&row.status==='start')
       const last=starts.at(-1)
-      // A hot reload can dispose the provider stream before its result arrives.
-      s.restoreContract=starts.length===1 && !history.some(row=>row.runId===last.runId&&['complete','do','note','on_track'].includes(row.status))
+      const finished=history.some(row=>starts.some(start=>start.runId===row.runId)&&['complete','do','note','on_track'].includes(row.status))
+      if(!finished && (!last || !history.some(row=>row.runId===last.runId&&['failed','invalid-output'].includes(row.status)))){
+        s.restoreContract=true
+        s.contractRetryAt=starts.length>1 ? (Number(last.time)||0)+120000 : 0
+      }
+      const active=s.todos.filter(t=>t.status==='in_progress').map(t=>t.content).filter(Boolean)
+      if(s.todos.length>1 && active.length){
+        s.lastMilestone=JSON.stringify(active)
+        const previous=history.findLast(row=>row.role==='flash'&&row.reason==='milestone'&&row.status==='start'&&row.goalId===g.id&&row.revision===g.revision)
+        if(JSON.stringify(previous?.question?.todos)!==JSON.stringify(active.slice(0,3).map(t=>safe(t,300))))s.milestone={active,completed:[]}
+      }
     }
+    if(s.restoreContract||s.milestone)s.dirty=true
     for(const row of history){
       if(row.goalId!==(s.goal?.id||null)||(!s.goal&&row.requestId!==s.humanId)||!s.role[row.role])continue
       if(row.status==='start'){
@@ -312,7 +322,7 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
     else {s.failures=0;s.lastFailure=''}
     s.stepFailure='';s.sawPtc=false
     if(strictEvents){
-      if(s.restoreContract && isGoalActive(s.goal)){
+      if(s.restoreContract && isGoalActive(s.goal) && time >= (s.contractRetryAt||0)){
         s.restoreContract=false
         launch(session,s,'kimi','goal-contract',time,anchor)
       }

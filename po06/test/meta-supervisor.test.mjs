@@ -479,3 +479,20 @@ test('PTC preserves the queued first milestone when the same step creates its Go
  assert.equal(f.calls[1].payload.currentGoal,'Original Goal')
  f.step();await f.flush();assert.equal(f.calls.length,2)
 })
+
+test('reload recovers twice-interrupted contracts and the current unobserved milestone only',async()=>{
+ const events=[{seq:1,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'finish desktop delivery'}]}},
+  {seq:2,type:'goal/change',data:{goal:{id:'g',phase:'active',revision:1,objective:'finish desktop delivery'}}},
+  {seq:3,type:'todo/write',data:{todos:[{content:'current check',status:'in_progress'},{content:'ship',status:'pending'}]}}]
+ const rows=['first','second'].flatMap(runId=>['start','cancelled'].map(status=>({runId,role:'kimi',reason:'goal-contract',goalId:'g',revision:1,status,time:1})))
+ const session={id:'ongoing',snapshotEvents:()=>events}
+ async function resume(){
+  const calls=[]
+  const supervisor=createMetaSupervisor({strictEvents:true,restore:()=>rows,routeFor:fixtureRoute,infer:async x=>{calls.push(x.reason);return 'on_track'}})
+  supervisor.observe(session,{type:'step/end',seq:4,time:240000,data:{}})
+  await new Promise(r=>setImmediate(r));supervisor.dispose();return calls.sort()
+ }
+ assert.deepEqual(await resume(),['goal-contract','milestone'])
+ rows.push({...rows[2],status:'on_track'},{role:'flash',status:'start',reason:'milestone',goalId:'g',revision:1,question:{todos:['current check']}})
+ assert.deepEqual(await resume(),[])
+})

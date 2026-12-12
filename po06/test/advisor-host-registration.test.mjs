@@ -209,6 +209,13 @@ test('installed adviser tool routes normalized tasks independently of the explai
   assert.match(staleSource.report.limitations.join(' '),/源码已变化/)
   assert.equal(staleSource.report.findings[0].unverified,true)
   changeGoalDuringReview=null
+  config.metaSupervisor=true
+  session.append('goal/change',{goal:{...goal,id:'desktop-goal',objective:'Use Computer Use to click a control in the desktop app'}})
+  assert.match(close(),/acceptanceSurface:"desktop"/)
+  const desktop=await consult({advisorRoute:'review',scope:'general',acceptanceSurface:'code'})
+  assert.equal(desktop.reviewStatus,'incomplete')
+  assert.match(desktop.report.limitations.join(' '),/requested UI surface/)
+  assert.match(close(),/unresolved items/)
   assert.equal(typeof guards[0]({name:'review_inspect',agent:{session}}),'string')
   for(const dispose of effects.reverse())dispose()
   assert.ok(!live.has('advisor_stage'));assert.ok(!live.has('consult_task'))

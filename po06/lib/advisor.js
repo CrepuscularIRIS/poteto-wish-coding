@@ -852,7 +852,7 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
             parsed.report.limitations.push('有目标判据被判失败但未给出对应问题与原因。')
           }
           const surface=args.acceptanceSurface
-          if(['browser','desktop'].includes(surface)&&!probes.some(p=>p.surface===surface&&p.exitCode===0&&parsed.report.reviewCoverage.some(c=>c.evidenceRefs.includes(p.ref)))){
+          if(['browser','desktop'].includes(surface)&&!probes.some(p=>p.surface===surface&&p.exitCode===0&&p.afterAttachment&&(surface!=='desktop'||(p.uiAction&&p.beforeAttachment))&&parsed.report.reviewCoverage.some(c=>c.status==='verified'&&c.evidenceRefs.includes(p.ref)))){
             parsed.reviewStatus='incomplete';parsed.report.limitations.push('No successful independent probe bound to the requested UI surface.')
           }
           if(!liteCurrentRefs.length||!probes.length||!parsed.report.reviewCoverage.some(c=>c.evidenceRefs.some(r=>r.startsWith('probe:')))||!coverage.length||parsed.report.reviewCoverage.length!==coverage.length||parsed.report.reviewCoverage.some(c=>c.status==='unverified')){

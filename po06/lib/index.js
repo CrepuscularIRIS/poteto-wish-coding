@@ -25,7 +25,7 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
-import { WORKFLOW, SIGNAL_PARAMETERS, recheckPlan } from './autopilot.js'
+import { WORKFLOW, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
 import { createProposalStore, createLensRegistry, canQueueProposal } from './proposals.js'
 import { execFile } from 'node:child_process'
@@ -2484,6 +2484,8 @@ let syncAdvisorToolsRef=null
         if (!cfg.ok) return cfg
         const finalReview = role.role==='review'
         const liteReview=finalReview&&!legacyStageReviews
+        const requiredSurface=liteReview ? goalAcceptanceSurface(nativeGoalContext(session.snapshotEvents())?.objective) : null
+        if(requiredSurface)args.acceptanceSurface=requiredSurface
         const fullGoalReview=liteReview&&(!!nativeGoalContext(session.snapshotEvents())||['browser','desktop'].includes(args.acceptanceSurface))
         if(fullGoalReview&&typeof pluginConfig.goalReviewEffort==='string'&&pluginConfig.goalReviewEffort.trim())cfg.reasoningEffort=pluginConfig.goalReviewEffort
         const investigation = role.role==='investigate'
@@ -2495,7 +2497,7 @@ let syncAdvisorToolsRef=null
         if (review && !finalReview && args.stageId !== undefined && VISUAL_SCOPES.has(args.scope)) {
           return { ok: false, reason: 'visual-review-final-only', note: '请先用实际测试验证行为，在全局审查时统一提交当前截图。' }
         }
-        let playbook = fullGoalReview ? 'For user-visible flows run review_probe with surface browser or desktop, inputs listing the needed files. Start a project fixture inside the probe and drive its real UI using $AUTOPILOT_COMPUTER_USE mcp (stdio); save the final screenshot at /scratch/acceptance.png (max 512 KiB), or use browser automation inside the private display. Supply before, action, after observations. If unavailable report unverified.\n'+REVIEW_GOAL_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK : liteReview ? REVIEW_LITE_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK + '\nFor this review, inspect the supplied evidence. The Worker runs the tests.' : finalReview ? VERIFY_PLAYBOOK + '\n\n' + REVIEW_LITE_PLAYBOOK
+        let playbook = fullGoalReview ? 'For desktop acceptance launch the real application in the background in review_probe.script, wait for its window, and supply review_probe.uiAction={tool:"click",arguments:{name:"actual button label"}}. After the script returns the host drives Computer Use and captures before/after for you. Describe the observed change. For browser acceptance use browser automation or uiAction on the private display and capture /scratch/acceptance.png. If unavailable report unverified.\n'+REVIEW_GOAL_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK : liteReview ? REVIEW_LITE_PLAYBOOK + '\n\n' + VERIFY_PLAYBOOK + '\nFor this review, inspect the supplied evidence. The Worker runs the tests.' : finalReview ? VERIFY_PLAYBOOK + '\n\n' + REVIEW_LITE_PLAYBOOK
           : investigation ? DEBUG_PLAYBOOK + '\n独立调查：从真实源码、差异与现场日志区分症状和根因；列竞争假设、最小可证伪实验、恢复路线及停止条件。不要运行任意命令，实际复现和修复由 Worker 执行。'
           : review ? VERIFY_PLAYBOOK : args.mode === 'diagnose_failure' ? DEBUG_PLAYBOOK : ''
         if (args.advisorRoute === 'polish') playbook = 'Use the current rendered view as evidence. Identify the single most useful finishing change or keep the result. For a page, locate the hierarchy, spacing or motion issue. For a render, locate the material, light or camera issue. Give the Worker a specific adjustment and a like-for-like comparison. Cite the current image ID. Preserve working interactions and the user’s chosen style.'
@@ -2511,6 +2513,8 @@ let syncAdvisorToolsRef=null
         } catch { /* Unknown capability is explicitly shown as not inspected. */ }
         const runtime = { ok: true, cfg, imageSupport, playbook, attachments: advisorAttachments, englishMode: pol.englishMode,
           capabilities: review ? [] : capabilitiesFor(sid, ctx), cwd: resolveSessionCwd(session), readTools: pol.readTools === true, useReadLoop: false }
+        if(fullGoalReview && ['browser','desktop'].includes(args.acceptanceSurface))
+          runtime.playbook+='\nRequired acceptance surface: '+args.acceptanceSurface+'. Cite a successful same-surface probe and describe the visible before/action/after against the actual requirement.'
         if (finalReview || investigation) {
           if (!runtime.readTools || !runtime.cwd) return {ok:false,reason:'independent-review-read-access-required'}
           const events = session.snapshotEvents()
@@ -2530,7 +2534,7 @@ let syncAdvisorToolsRef=null
             suffix='-'+createHash('sha256').update(JSON.stringify(plan.versions)).digest('hex').slice(0,16)
             runtime.playbook+='\nTargeted recheck only: independently verify these previously open items and regressions directly affected by the changed files. '+JSON.stringify(plan)
           }
-          const childId = finalReview ? REVIEW_SESSION_PREFIX + key + (fullGoalReview?'-full':'')+suffix : INVESTIGATION_SESSION_PREFIX + randomUUID()
+          const childId = finalReview ? REVIEW_SESSION_PREFIX + key + (fullGoalReview?'-full':'')+(['desktop','browser'].includes(args.acceptanceSurface)?'-'+args.acceptanceSurface:'')+suffix : INVESTIGATION_SESSION_PREFIX + randomUUID()
           const goalStart=goal ? events.findIndex(e=>e.type==='goal/change' && e.data?.goal?.id===goal.id) : -1
           if (finalReview && events.some((event,i) => event.type === 'subagent/catalog' &&
             (event.data?.childId===childId || (!fullGoalReview && goalStart>=0 && i>goalStart && String(event.data?.childId).startsWith(REVIEW_SESSION_PREFIX))))) {
@@ -2543,7 +2547,7 @@ let syncAdvisorToolsRef=null
               for(const r of independentRun.trace)if(r.resultAvailable&&r.evidence?.sha256)sources.set(r.evidence.path,{path:r.evidence.path,sha256:r.evidence.sha256})
               const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.reviewStatus==='incomplete'?report.report?.limitations||[]:[])]
               if(report.reviewStatus==='incomplete'&&!pending.length)pending.push('Incomplete independent inspection')
-              const id=childId, receipt={id,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const id=childId, receipt={id,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence:(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment})),sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               return id
@@ -2607,7 +2611,7 @@ let syncAdvisorToolsRef=null
       disposeProbe=scope.tools.register({
         name:PROBE_TOOL,description:'Full native Goal reviewer only: run self-authored verification programs in isolated scratch; project read-only, no network.',
         parameters:PROBE_PARAMETERS,
-        output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)},...(value.attachment?[{type:'image',attachment:value.attachment}]:[])]},
+        output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)},...(value.beforeAttachment?[{type:'image',attachment:value.beforeAttachment}]:[]),...(value.attachment?[{type:'image',attachment:value.attachment}]:[])]},
         execute:async(args,exec)=>runIndependentProbe(independentRuns.get(String(exec.agent?.session?.id)),args,{signal:exec.signal}),
       },{when:({agent})=>independentRuns.get(String(agent?.session?.id))?.depth==='full'})
 
@@ -2643,8 +2647,10 @@ let syncAdvisorToolsRef=null
             if(goal){
               const path=join(DSH_HOME,'autopilot-reviews',reviewKey(sid,goal)+'.json')
               const receipt=readReceipt(path)
+              const surface=goalAcceptanceSurface(goal.objective)
               if(!receipt || receipt.goalRevision!==goal.revision)
-                return 'Before closing this Goal, call consult_task({advisorRoute:"review",scope:"general",question:"Compare every original Goal outcome with the actual deliverables. Identify anything omitted or substituted."}). Supply current project evidence. A generic subagent cannot provide this receipt.'
+                return 'Before closing this Goal, call consult_task({advisorRoute:"review",scope:"general",'+(surface?'acceptanceSurface:"'+surface+'",':'')+'question:"Compare every original Goal outcome with the actual deliverables. Identify anything omitted or substituted."}). Supply current project evidence. A generic subagent cannot provide this receipt.'
+              if(surface && receipt.acceptanceSurface!==surface)return 'This Goal requires independent '+surface+' UI evidence. Request the matching acceptance surface.'
               const changed=(receipt.sources||[]).filter(row=>row.sha256!==captureReviewSubjects([row.path],{root:resolveSessionCwd(session),enabled:pol.readTools===true}).subjects[0]?.sha256)
               if(changed.length && !receipt.pending?.length)
                 return 'Inspected files changed after review. Use consult_task with recheckOf='+receipt.id+' and subjectPaths for changed evidence: '+changed.slice(0,8).map(r=>r.path).join(', ')

@@ -43,3 +43,10 @@ test('review probe only mounts named files and fails closed for unconfigured des
   assert.equal((await runIndependentProbe(run,{...args,surface:'desktop'})).completed,false)
  }finally{rmSync(root,{recursive:true,force:true})}
 })
+
+test('desktop and browser Goal acceptance requires a user-facing interaction in the objective',async()=>{
+ const {goalAcceptanceSurface}=await import('../lib/autopilot.js')
+ assert.equal(goalAcceptanceSurface('Linux 与 Windows 可安装，主路径需要可复现的界面反馈。'),'desktop')
+ assert.equal(goalAcceptanceSurface('Click the settings control on the web page.'),'browser')
+ assert.equal(goalAcceptanceSurface('Compile the CLI and run unit tests on Windows.'),null)
+})

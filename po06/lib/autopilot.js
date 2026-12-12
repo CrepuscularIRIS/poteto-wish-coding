@@ -70,6 +70,15 @@ export function signalRequest(args,events,goal,failed) {
   return {...request,experiment:observation.seq,observation:excerpt,consequence:args.consequence}
 }
 
+// Match an explicit interaction or acceptance requirement in the Goal, not a project name.
+export function goalAcceptanceSurface(objective){
+  const text=String(objective||'')
+  if(!/(?:computer[ -]use|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器)验收|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null
+  if(/desktop|electron|appimage|桌面|windows|首启窗口/i.test(text))return 'desktop'
+  if(/browser|web\s*(?:app|page)|网页|浏览器/i.test(text))return 'browser'
+  return null
+}
+
 export function recheckPlan(previous,id,targets,currentHash){
   if(!previous||previous.id!==id)return {error:'current-review-receipt-required'}
   const pending=previous.pending

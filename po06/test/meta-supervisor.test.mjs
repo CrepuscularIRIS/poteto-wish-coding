@@ -469,3 +469,13 @@ test('a late milestone reply is not delivered to the next work item',async()=>{
  resolve('[do] (two) Check the second item.');await f.flush()
  assert.equal(f.supervisor.take(f.session)[0].text,'Check the second item.')
 })
+
+test('PTC preserves the queued first milestone when the same step creates its Goal after the TODO',async()=>{
+ const f=fixture({strictEvents:true});f.user('verify both flags')
+ f.emit('todo/write',{todos:[{content:'Inspect flags',status:'in_progress'},{content:'Check membership',status:'pending'}]})
+ f.goal();f.step();await f.flush()
+ assert.deepEqual(f.calls.map(x=>x.reason),['goal-contract','milestone'])
+ assert.deepEqual(f.calls[1].payload.trigger.active,['Inspect flags'])
+ assert.equal(f.calls[1].payload.currentGoal,'Original Goal')
+ f.step();await f.flush();assert.equal(f.calls.length,2)
+})

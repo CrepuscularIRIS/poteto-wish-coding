@@ -88,6 +88,14 @@ export function createMetaSupervisor({infer,strictEvents=false,canRead=()=>true,
   function goalChange(s,g,startedAt) {
     if(g?.id!==s.goal?.id) {
       const next=reset(s);if(g){next.human=s.human;next.humanId=s.humanId}
+      // PTC can write the plan and create its first Goal in either order in one step.
+      if(strictEvents && !s.goal && isGoalActive(g)){
+        next.todos=s.todos
+        next.todosComplete=s.todosComplete
+        next.milestone=s.milestone
+        next.lastMilestone=s.lastMilestone
+        next.dirty=Boolean(s.milestone)
+      }
       next.goal=g||null;next.goalStartedAt=g?startedAt:null;next.originalUser=s.human;next.originalGoal=String(g?.objective||'');return next
     }
     if(g?.revision!==s.goal?.revision || g?.phase!==s.goal?.phase || g?.objective!==s.goal?.objective) {

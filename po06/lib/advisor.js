@@ -676,8 +676,12 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
         const nativeEvidence=[]
         if(fullGoalReview && goalContext){
           const start=events.findIndex(e=>e.type==='goal/change' && e.data?.goal?.id===goalContext.id)
-          const updates=events.slice(start).filter(e=>e.type==='todo/write')
-          const input=events.slice(0,start).findLast(isRealUserInput)
+          const preceding=events.slice(0,start)
+          const input=preceding.findLast(isRealUserInput)
+          const stepStart=preceding.findLast(e=>e.type==='step/start')
+          const priorGoal=preceding.findLast(e=>e.type==='goal/change')
+          const planStart=Math.max(stepStart?.seq??events[start].seq,input?.seq??0,(priorGoal?.seq??-1)+1)
+          const updates=events.filter(e=>e.seq>=planStart && e.type==='todo/write')
           const firstSeq=input?.seq??events[start]?.seq
           // Count native root calls and PTC subcall starts, never wrapper source text or tool output.
           const counts={create_goal:0,todo_write:0,autopilot_signal:0,consult_task:0}

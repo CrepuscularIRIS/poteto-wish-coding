@@ -144,6 +144,8 @@ test('installed adviser tool routes normalized tasks independently of the explai
   const request={entry:'verify',taskType:'long_horizon',files:[{path:'page.html',purpose:'Actual source',evidenceType:'source'}]}
   assert.equal((await consult(request)).reason,'active-native-goal-required')
   session.append('tool/call',{name:'run_code',arguments:{code:'also mentions autopilot_signal'}})
+  session.append('step/start',{turn:2,step:1})
+  session.append('todo/write',{todos:[{content:'Check module',status:'in_progress'}]})
   session.append('tool/ptc-dispatch-start',{name:'create_goal',subCallId:'child-create'})
   session.append('goal/change',{kind:'goal/change',goal,roundsStarted:0})
   session.append('tool/ptc-dispatch',{name:'create_goal',subCallId:'child-create'})
@@ -160,6 +162,7 @@ test('installed adviser tool routes normalized tasks independently of the explai
   assert.match(packet.workerSummaryToVerify,/verify independently/)
   assert.equal(packet.currentResult,undefined)
   assert.equal(packet.nativeEvidence.find(r=>r.ref==='native:goal').goal.id,goal.id)
+  assert.equal(packet.nativeEvidence.find(r=>r.ref.startsWith('native:todo:')).todos[0].content,'Check module')
   assert.deepEqual(packet.nativeEvidence.find(r=>r.ref==='native:tool-calls').counts,
     {create_goal:1,todo_write:1,autopilot_signal:0,consult_task:1})
   assert.match(close(),/unresolved items/)

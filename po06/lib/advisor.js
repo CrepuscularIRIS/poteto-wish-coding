@@ -677,6 +677,17 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
         if(fullGoalReview && goalContext){
           const start=events.findIndex(e=>e.type==='goal/change' && e.data?.goal?.id===goalContext.id)
           const updates=events.slice(start).filter(e=>e.type==='todo/write')
+          const input=events.slice(0,start).findLast(isRealUserInput)
+          const firstSeq=input?.seq??events[start]?.seq
+          // Count native root calls and PTC subcall starts, never wrapper source text or tool output.
+          const counts={create_goal:0,todo_write:0,autopilot_signal:0,consult_task:0}
+          for(const event of events){
+            if(event.seq<firstSeq || !['tool/call','tool/ptc-dispatch-start'].includes(event.type))continue
+            const name=event.data?.name
+            if(Object.hasOwn(counts,name))counts[name]++
+          }
+          nativeEvidence.push({ref:'native:tool-calls',fromSeq:firstSeq,throughSeq:events.at(-1)?.seq,counts,
+            scope:'Recorded primary-session tool invocations from the initiating input through this review request. Excludes asynchronous plugin calls, child sessions and later events.'})
           nativeEvidence.push({ref:'native:goal',goal:goalContext},{ref:'native:review-request',scope:policy.scope,subjectPaths:args.subjectPaths||[]})
           for(const event of new Set([updates[0],updates.at(-1)])){
             if(event && Number.isSafeInteger(event.seq) && Array.isArray(event.data?.todos))

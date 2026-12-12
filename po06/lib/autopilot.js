@@ -15,7 +15,7 @@ export const WORKFLOW = [
 
 export const WISH_RULE = 'If the outcome is ambiguous, restate it separately from the original request. When a professional would add something material, identify the missing decision and a primary source that could settle it. A simple request needs no extra question.'
 export const EVENT_PROMPTS = {
-  milestone: 'A new item is underway in a multi-item plan. Compare it with the user request, current evidence and domain references. Suggest at most one useful missing detail or cheaper check that could change this item. Stay silent with on_track for routine progress.',
+  milestone: 'A new item is underway in a multi-item plan. Compare it with the user request, current evidence and domain references. Use concrete names, export shapes and conventions only if established by evidence; otherwise say what to inspect first. Suggest at most one useful missing detail or cheaper check that could change this item. Stay silent with on_track for routine progress.',
   'repeat-check': 'The same command failed twice. Use the recorded observation to propose one small test that distinguishes causes. Do not speculate about source you did not read.',
   lookup: 'Find the fact that changes this decision. Read an actual source. Give the location, what it establishes and any remaining uncertainty.',
   diagnose: 'Compare the two failed attempts at the same check. Suggest one small test whose result would distinguish the two explanations.',

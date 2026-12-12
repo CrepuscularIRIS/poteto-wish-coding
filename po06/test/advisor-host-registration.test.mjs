@@ -231,6 +231,12 @@ test('Lite report never turns empty findings or unsupported claims into acceptan
  assert.match(unsupported.report.findings[0].text,/未核实/)
  const supported=wrap([{text:'Important · page.html:1 · failure trigger',evidenceRefs:['read:page.html']}],['read:page.html'])
  assert.equal(supported.reviewStatus,'findings')
+ const note={kind:'observation',text:'The implementation matches the requirement.',evidenceRefs:['read:page.html']}
+ const annotated=wrap([note],['read:page.html'])
+ assert.equal(annotated.reviewStatus,'no-findings')
+ assert.equal(annotated.report.observations[0].text,note.text)
+ assert.equal(wrap([note,{...note,kind:'defect',text:'A required export is missing.'}],['read:page.html']).reviewStatus,'findings')
+ assert.equal(wrap([note],['read:different.html']).reviewStatus,'incomplete')
  assert.equal(wrap([],['read:page.html'],'incomplete').reviewStatus,'incomplete')
  assert.equal(parseLiteReviewReport('not structured',[]).reviewStatus,'incomplete')
 })

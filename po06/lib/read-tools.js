@@ -37,6 +37,7 @@
 //
 // 纯函数为主：只有 `executeReadOnlyTool` 碰文件系统，且它**不抛**（失败一律变成拒绝文本）。
 
+import { extractJson } from './interpreter.js'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
@@ -819,15 +820,17 @@ export async function runReadOnlyToolLoop(opts) {
     if (r.error) { error = r.error; break }
     const calls = Array.isArray(r.calls) ? r.calls.filter((c) => c && c.id && c.name) : []
     const serializedCall = /^\s*<\s*[｜|]DSML[｜|]\s*(?:function_)?(?:calls|invoke)\b/i.test(r.text)
-    if (o.wishFormat && (serializedCall || (!useTools && calls.length))) {
-      if (formatRetry) { text = ''; error = 'wish-format-tool-markup'; break }
+    const finishKind = typeof r.finish === 'object' ? r.finish?.kind : r.finish
+    const completed = ['stop', 'end', 'complete', 'completed'].includes(finishKind)
+    const badJson = o.wishFormat && completed && !calls.length && /^\s*(?:```(?:json)?\s*)?\{/i.test(r.text) && !extractJson(r.text).ok
+    if (o.wishFormat && (serializedCall || (!useTools && calls.length) || badJson)) {
+      if (formatRetry) { text = ''; error = badJson ? 'wish-format-invalid-json' : 'wish-format-tool-markup'; break }
       formatRetry = true
       continue
     }
     if (!useTools && calls.length) { error = 'tool-calls-after-finalization'; break }
     if (!useTools || calls.length === 0) {
-      const kind = typeof r.finish === 'object' ? r.finish?.kind : r.finish
-      if (!['stop', 'end', 'complete', 'completed'].includes(kind)) error = 'optimizer-incomplete:' + String(kind || 'missing-finish')
+      if (!completed) error = 'optimizer-incomplete:' + String(finishKind || 'missing-finish')
       break
     }
     messages.push(assistantToolCallMessage(calls, cfg.provider, cfg.model, llmMod, r))

@@ -259,23 +259,22 @@ t('mixed output recovers the complete v3 object with a visible warning in the sa
   ok(parsed.warnings.includes('json-balanced-scan'), 'recovery is explicitly recorded')
 })
 
-t('malformed mixed objects still fail the production parser without retry and retain usage', async () => {
-  const root = tmpRoot()
-  const raw = '{"intent": nope,"add": bad}\n中间散文\n{"extra": invalid}'
-  const llm = stubLlm([[textDelta(raw), usageChunk(19), finish()]])
-  const r = await interpretViaLlm({
-    llm, cfg: { provider: 'p', model: 'm' }, userPrompt: 'x', system: 'S+TOOLS',
-    tools: { enabled: true, root, count: 2, reason: 'enabled' },
-  })
-  const parsed = await handleUserInput({}, { id: 'invalid-tool-output' }, {
-    messageId: 'invalid-run', text: 'x', interpret: async () => { if (r.error) throw new Error(r.error); return r.text },
-  })
-  eq(parsed.ok, false)
-  eq(parsed.status, 'failed')
-  eq(parsed.code, 'BAD_JSON')
-  eq(parsed.packet.text, '')
-  eq(llm.calls.length, 1, 'invalid output cannot trigger an alternate model call')
-  eq(r.usage.totalTokens, 19, 'rejected output still has real token cost')
+t('Wish retries malformed final JSON once, tool-free, and accounts for both responses', async () => {
+  const invalid = '{"intent":{"text":"fix"},"add":["one" "two"]}'
+  const valid = '{"intent":{"text":"fix"},"add":[],"scaffold":[],"ask":[]}'
+  for (const second of [invalid, valid]) {
+    const llm = stubLlm([[textDelta(invalid), usageChunk(19), finish()], [textDelta(second), usageChunk(3), finish()]])
+    const r = await interpretViaLlm({
+      llm, cfg: { provider: 'p', model: 'm' }, userPrompt: 'fix', system: 'S+TOOLS',
+      tools: { enabled: true, root: tmpRoot(), count: 2 },
+    })
+    eq(llm.calls.length, 2)
+    eq(llm.calls[1].tools, undefined)
+    eq(r.usage.totalTokens, 22)
+    eq(r.context.toolFallback, 'wish-format-only')
+    eq(r.error, second === valid ? null : 'wish-format-invalid-json')
+    eq(r.text, second === valid ? valid : '')
+  }
 })
 t('capped Wish repairs serialized DSML once with observed evidence, never dispatching its command', async () => {
   const markup='<｜DSML｜ calls><｜DSML｜ invoke name="run">bad command</｜DSML｜ invoke></｜DSML｜ calls>'

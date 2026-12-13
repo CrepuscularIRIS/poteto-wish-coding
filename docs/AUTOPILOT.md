@@ -10,7 +10,7 @@
 | 同一检查两次失败 | Worker 复现问题，检查两次失败有哪些相同条件。原因仍不清楚才给 DS | `kind:"diagnose"`，提供 check、premise，可引用两条 failures 事件 |
 | 跨模块、架构、迁移等复杂 Goal，或计划扩展至四项 | Goal Advisor 定义验收条件和证据，Worker 保留实现决定权 | 异步启动。恢复使用 `kind:"recover"` 并提供额外实验结果 experiment 及其对 Goal 的 consequence |
 | 已有预览，需要打磨 | Polish Advisor 给一处可比较的改动 | `consult_task({entry:"improve",advisorRoute:"polish",question,images})`。仅当前 runtime-capture 或 software-preview，模型须能接收图片 |
-| Goal 就绪或显式独立审查 | Reviewer 读当前源码，给出可核对的发现 | `consult_task({advisorRoute:"review",scope:"general",question})`。普通非 Goal 显式审查默认 Lite。交互任务传 `acceptanceSurface:"browser"` 或 `"desktop"`。修复后传原 reviewReceipt 为 recheckOf 及已变更的 subjectPaths |
+| PTC 主会话提交整个 Goal 的完成请求 | 独立审查员核对原始目标和全部交付物 | 仅当宿主要求时使用 `consult_task({advisorRoute:"review",scope:"general",question})`。普通审查由 Worker 完成。 |
 
 开发方法参考 Lauren（@poteto）帖子和 pstack。阶段分配、模型分工与权限是本插件的实现。[Leo 的索引](https://x.com/double_burger_2/status/2127323678656618631) · [目标与业务例外](https://x.com/poteto/status/2123159537016533493) · [原型和迁移](https://x.com/poteto/status/2097732320606507506) · [复现与验证](https://x.com/poteto/status/2069824386283319343) · [pstack 固定版本](https://github.com/cursor/plugins/tree/8b41f6814e682e6c9614ab8537724a0dc72bdc3a/harness/pstack/claude-code/skills)
 
@@ -23,7 +23,7 @@
 
 ## 桌面交互验收
 
-1. 在 Goal 中写清目标窗口、预期操作和操作后能看到的结果。主会话调用 `consult_task({advisorRoute:"review",scope:"general",acceptanceSurface:"desktop",question})`，提供可在离线环境启动的项目文件和必要的启动说明。
+1. 在 Goal 中写清目标窗口、预期操作和操作后能看到的结果。仅在完整 Goal 收尾且宿主要求终审时，主会话调用 `consult_task({advisorRoute:"review",scope:"general",acceptanceSurface:"desktop",question})`，提供可在离线环境启动的项目文件和必要的启动说明。
 2. 独立审查员用 `review_inspect` 读取源码及说明。长选区会返回 `resumeRead`，按该参数补读。只有同一文件版本连续覆盖请求的行，才能消除截断提示。
 3. 审查员用 `review_probe` 的 `inputs` 指定依赖，`script` 在隔离桌面启动程序并等待控件就绪。每次探针可指定一个 `uiAction`，如 `{"appName":"Example","tool":"click","arguments":{"name":"Continue","role":"push button"}}`。另支持 `press_key` 和 `type_text`。
 4. 宿主通过 Computer Use 执行操作并保存前后两张 PNG（每张最多 512 KiB）。审查员对照界面变化，在验收项中引用成功的 `probe:` 回执。缺少操作、截图或证据关联时保持未完成。
@@ -39,10 +39,10 @@
 
 审批方式只影响新建验收会话的审批流程。提示要求只读，DSH 的沙箱只约束经 review_probe 运行的程序。内置浏览器能力随宿主而异，单独的浏览器回复不能替代 DSH 的交互回执。中途取消会终止本地桥接，已提交的 Desktop 回合可能继续结束，不会自动关掉 Goal。
 
-### 交互阶段验收
+### 仅在整个 Goal 收尾时验收
 
-PTC 主会话启用 metaSupervisor、codexReview、带哈希的 acceptanceUI 及顾问读取权限时，插件在交互 Goal 首次交给审查者或完成界面待办后异步发起验收。后续须有新截图或界面文件改动再交接，单会话冷却一小时。挂载到已有会话时只考虑当前目标最近一次交接。设置 codexReview.uiCheckpoints 为 false 可停用阶段验收。
+PTC 主会话先完成工作并核对原始目标，读取 get_goal 返回的 goal_id 与 revision，再调用 update_goal(action="complete")。缺少当前版本的合格回执时，宿主暂缓关闭，并提示调用一次 consult_task 的 review 路由。该许可在同一会话、同一轮和同一版 Goal 内有效。普通审查、完成 TODO、子代理交接、暂停、阻塞、自动续轮、插件重载均不会启动 Codex。旧 uiCheckpoints 设置不再生效。
 
-单步用 uiAction，多步用 uiActions（同一实例 1–4 步）。Codex Desktop 申请独立读取与隔离探针，Linux Computer Use 在虚拟显示器中操作。验收要求实际控件响应、截图发生变化、Desktop 打开该探针的全部截图并在判据中引用回执。缺少界面时不会退到用户当前桌面。可在本地 codexReview.checkpointPlans 配置按 root 绝对路径和 surface 精确匹配的 instructions，注明启动方法与路径，勿放入账号、密钥或个人数据。
+终审回执保存在 DSH_HOME/autopilot-reviews。再次提交关闭时复用仍有效的通过回执。发现问题由 Worker 返工，再次提交关闭后按宿主提示做定向复核。旧阶段回执不能关闭 Goal。
 
-阶段回执在 DSH_HOME/autopilot-checkpoints，终审在 DSH_HOME/autopilot-reviews。阶段结论仅覆盖已测试路径。独立终审仍需核对完整 Goal 和交付版本。
+交互验收使用 uiAction 或 uiActions（同一实例 1–4 步），要求控件响应、画面变化、Desktop 查看完整截图并在判据中引用探针。可用 codexReview.launchHints 按 root 绝对路径和 surface 精确匹配 instructions，提供启动示例，不限定验收范围。不要写入账号、密钥或个人数据。

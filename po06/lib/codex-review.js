@@ -73,7 +73,7 @@ function appServer({binary,pipeDirectory},signal){
 }
 
 async function initialize(server){
-  await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.2'},capabilities:{experimentalApi:true}})
+  await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.3'},capabilities:{experimentalApi:true}})
   server.send({method:'initialized',params:{}})
 }
 

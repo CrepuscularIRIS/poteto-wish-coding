@@ -32,7 +32,7 @@
       reasoningEffort: medium
       # Optional, only for new acceptance chats. Omit for Desktop defaults.
       approvalMode: approve-for-me
-      uiCheckpoints: true
+      # Only a whole-Goal close can request Desktop review.
 
     # Optional: only enable the narrow recovery adapter for a model with this known behavior.
     # workerRecovery: {provider: litellm, model: "glm-5.4[1m]"}

@@ -5271,7 +5271,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const isContribution = mode === 'develop_approach' || mode === 'improve_result'
       const lite=!!value?.reviewStatus||!value&&args.advisorRoute==='review'&&args.scope==='general'
       const liteLabel=({findings:L('发现问题','Findings'), 'no-findings':L('已检查范围无实质问题','No material findings in inspected scope'),incomplete:L('审查未完成','Incomplete review')})[value?.reviewStatus]
-      const title = (args.advisorRoute||run?.advisorRoute)==='polish'?L('顾问 · 成品打磨','Advisor · Visual polish'):lite ? 'Review · Lite' : mode === 'improve_result' ? L('顾问 · 成品改进', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
+      const title = (args.advisorRoute||run?.advisorRoute)==='polish'?L('顾问 · 成品打磨','Advisor · Visual polish'):lite ? ((value?.reviewDepth||run?.reviewDepth)==='full'?L('Goal · 全局验收','Goal · Final acceptance'):'Review · Lite') : mode === 'improve_result' ? L('顾问 · 成品改进', 'Advisor · Result improvement') : mode === 'develop_approach' ? L('顾问 · 独立解题', 'Advisor · Independent solution') : mode === 'review_result' ? L('顾问 · 独立验收', 'Advisor · Independent review') : L('顾问 · 失败诊断', 'Advisor · Failure diagnosis')
       const isPartial = !!(value && (value.partial || (value.presentationMeta && value.presentationMeta.partial)))
       const meta = (value && value.presentationMeta) || null
       // ⚠ 两个概念必须分开（GitHub #30(b)）：

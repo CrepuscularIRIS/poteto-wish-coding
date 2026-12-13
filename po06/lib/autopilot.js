@@ -10,6 +10,7 @@ export const WORKFLOW = [
   'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. The sidecar checks newly active work in a multi-item plan and a repeated failed command. Continue working while it runs.',
   'Goal: the Goal advisor supplies acceptance criteria for multi-phase or architectural work. The Worker owns the plan and any user clarification.',
   'Finish: inspect real behavior and report evidence in plain language. For an existing render needing polish use consult_task(entry="improve",advisorRoute="polish",images=[...]) with a current preview. Apply changes and compare the same view.',
+  'UI Goal: identify runnable entry points and real controls at each handoff. A background Computer Use checkpoint covers only its tested path. Keep final acceptance separate.',
   'Before update_goal(complete), reconcile every original outcome, including omissions or substitutions, with actual delivery. For Goal or requested independent acceptance, route to the configured reviewer via consult_task(advisorRoute="review",scope="general",question="Check each Goal criterion against the deliverables and identify gaps") and supply the deliverables. Use acceptanceSurface=browser or desktop for UI. For a changed reviewed file, use recheckOf=reviewReceipt and subjectPaths for a targeted recheck. Ordinary changes use Worker verification. Report failed or untested criteria.',
 ].join('\n')
 
@@ -73,7 +74,7 @@ export function signalRequest(args,events,goal,failed) {
 // Match an explicit interaction or acceptance requirement in the Goal, not a project name.
 export function goalAcceptanceSurface(objective){
   const text=String(objective||'').split(/[，,；;。\n]/).filter(part=>!/(?:不(?:做|需|用|要求|涉及)|无需|跳过|免做|without|do not|skip|no need for).{0,15}(?:界面|桌面|浏览器|网页|点击|验收|browser|desktop|click|ui)/i.test(part)).join(' ')
-  if(!/(?:computer[ -]use|browser[ -]use|点击|点按|交互|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器|网页)验收|验收(?:网页|桌面|浏览器)|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null
+  if(!/(?:computer[ -]use|browser[ -]use|点击|点按|交互|按钮|首屏|首启|网页布局|页面布局|UI design|button|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器|网页)验收|验收(?:网页|桌面|浏览器)|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null
   if(/browser|web\s*(?:app|page)|网页|浏览器/i.test(text))return 'browser'
   if(/desktop|electron|appimage|桌面|windows|首启窗口/i.test(text))return 'desktop'
   return null

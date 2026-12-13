@@ -6,7 +6,7 @@ import sys
 import time
 
 
-def run(server, action):
+def run(server, actions):
     sequence = 0
 
     def send(message):
@@ -42,18 +42,30 @@ def run(server, action):
     rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
                        "clientInfo": {"name": "poteto-review", "version": "1"}})
     send({"method": "notifications/initialized"})
-    target = {"include_screenshot": False}
-    if action.get("appName"):
-        target["app_name_or_bundle_identifier"] = action["appName"]
-    tool("get_app_state", target)
-    before = screenshot()
-    name = action["tool"]
-    result = tool(name, {**action["arguments"], "include_tree": False, "screenshot_after": False})
-    replies = [json.loads(b["text"]) for b in result if b.get("type") == "text"]
-    if not any(r.get("ok") is True and r.get("action") == name for r in replies):
-        raise RuntimeError("Computer Use did not confirm the action: " + str(replies)[:500])
-    time.sleep(1)
-    print("__WISH_CUA__" + json.dumps({"tool": name, "before": before, "after": screenshot()}))
+    if isinstance(actions, dict):
+        actions = [actions]
+    if not isinstance(actions, list) or not 1 <= len(actions) <= 4:
+        raise ValueError("Expected one to four actions")
+    frames = []
+    steps = []
+    for action in actions:
+        target = {"include_screenshot": False}
+        if action.get("appName"):
+            target["app_name_or_bundle_identifier"] = action["appName"]
+        tool("get_app_state", target)
+        if not frames:
+            frames.append(screenshot())
+        name = action["tool"]
+        if name not in ("click", "press_key", "type_text"):
+            raise ValueError("Unsupported UI action")
+        result = tool(name, {**action["arguments"], "include_tree": False, "screenshot_after": False})
+        replies = [json.loads(b["text"]) for b in result if b.get("type") == "text"]
+        if not any(r.get("ok") is True and r.get("action") == name for r in replies):
+            raise RuntimeError("Computer Use did not confirm the action: " + str(replies)[:500])
+        time.sleep(1)
+        frames.append(screenshot())
+        steps.append({"tool": name, "confirmed": True, "changed": frames[-1] != frames[-2]})
+    print("__WISH_CUA__" + json.dumps({"steps": steps, "frames": frames}))
 
 
 if __name__ == "__main__":

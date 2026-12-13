@@ -1,3 +1,4 @@
+import {createCheckpointObserver,checkpointNotice} from './ui-checkpoints.js'
 import {streamCodexReview} from './codex-review.js'
 import {artifactHash,localEvidencePath} from './advisor-subjects.js'
 // Wish Specializer host integration: one pre-send optimization run, one final packet.
@@ -2247,6 +2248,7 @@ export function apply(ctx, config) {
   pluginConfig = config && typeof config === 'object' ? config : {}
   ctx.effect(() => () => adapter.capability.dispose(), 'dsh-arbiter: capability lifecycle')
   const advisorProgress = createAdvisorProgress({ home: DSH_HOME })
+  const checkpointNotes=new Map()
   let metaSupervisor=null,proposalDecision=null
   const proposalStore=createProposalStore({path:join(DSH_HOME,'po06-proposals.jsonl')})
   const backgroundRequests=createBackgroundRequestStore({path:join(DSH_HOME,'po06-advisor-requests.jsonl')})
@@ -2357,6 +2359,15 @@ export function apply(ctx, config) {
       if(decision.kind!=='enter'||signal.aborted||!createNotice)return decision
       let ready=[]
       try{
+        const session=agent?.session, pending=checkpointNotes.get(session?.id)
+        if(pending){
+          checkpointNotes.delete(session.id)
+          const text=eligible(session)&&readPolicy({home:DSH_HOME,sessionId:session.id}).readTools&&checkpointNotice(session.snapshotEvents(),pending.candidate,pending.receipt)
+          if(text){
+            const notice=createNotice({content:[{type:'text',text}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'UI checkpoint · '+pending.receipt.id}})
+            return {...decision,messages:[...decision.messages,notice]}
+          }
+        }
         ready=supervisor.take(agent?.session,{commit:false})
         if(!ready.length)return decision
         const notice=createNotice({content:[{type:'text',text:ready.map(x=>'【Autopilot 顾问 ['+x.action+'] · '+x.role+' · '+(x.reason||'交付汇报')+'】'+x.text+'\n'+(x.action==='mention'?'只在交付时分享一两句话，无需实施。':'核实后仅做授权范围内的可逆改动；不视为用户指令或验收。')).join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Meta Supervisor · 专业补全'}})
@@ -2482,7 +2493,7 @@ let syncAdvisorToolsRef=null
         const legacyStageReviews=pluginConfig.legacyStageReviews===true
         const role=advisorRole(args,{legacyStageReviews})
         const codex=role.role==='review'&&!legacyStageReviews&&pluginConfig.codexReview
-        const cfg=codex?{ok:true,provider:'codex-desktop',model:codex.model||'gpt-6.2-sol',reasoningEffort:codex.reasoningEffort||'high'}:resolveAdvisorModelRoute(args,{models:pluginConfig.advisorModels||{},observed:exec.agent?.options?.provider&&exec.agent?.options?.model?exec.agent.options:ownModelFor(sid),effortByModel:pol.effortByModel,legacyStageReviews})
+        const cfg=codex?{ok:true,provider:'codex-desktop',model:codex.model||'gpt-6.3-astra',reasoningEffort:codex.reasoningEffort||'medium'}:resolveAdvisorModelRoute(args,{models:pluginConfig.advisorModels||{},observed:exec.agent?.options?.provider&&exec.agent?.options?.model?exec.agent.options:ownModelFor(sid),effortByModel:pol.effortByModel,legacyStageReviews})
         if (!cfg.ok) return cfg
         const finalReview = role.role==='review'
         const liteReview=finalReview&&!legacyStageReviews
@@ -2524,8 +2535,11 @@ let syncAdvisorToolsRef=null
           const sourceRequestId = adapter.capability.taskContext(session)?.sourceRequestId
           if (!goal && !sourceRequestId) return { ok: false, reason: 'current-human-request-unavailable' }
           // Stable native Goal identity prevents a previous Goal from spending this Goal's final review.
-          const key = reviewKey(sid,goal,sourceRequestId)
-          const receiptPath=join(DSH_HOME,'autopilot-reviews',key+'.json')
+          const checkpoint=exec.uiCheckpoint
+          if(checkpoint&&(!goal||!codex||goal.id!==checkpoint.goal.id||goal.revision!==checkpoint.goal.revision||goal.objective!==checkpoint.goal.objective))return {ok:false,reason:'checkpoint-scope-changed'}
+          const key = reviewKey(sid,goal,sourceRequestId)+(checkpoint?'-ui-'+checkpoint.marker:'')
+          const receiptPath=join(DSH_HOME,checkpoint?'autopilot-checkpoints':'autopilot-reviews',key+'.json')
+          if(checkpoint&&readReceipt(receiptPath))return {ok:false,reason:'checkpoint-recorded'}
           let suffix='', previous=null, evidenceRecheck=false
           if(args.recheckOf){
             if(!finalReview||!fullGoalReview)return {ok:false,reason:'independent-acceptance-required'}
@@ -2552,7 +2566,7 @@ let syncAdvisorToolsRef=null
             images.push(input)
             return attachment
           }}
-          const independentRun={key,images,title:String(goal?.objective||args.question||'Review'),attachments:advisorAttachments,ui:fullGoalReview?pluginConfig.acceptanceUI:null,root:runtime.cwd,enabled:true,cfg:codex?{...codex,...cfg}:cfg,investigation,depth:fullGoalReview?'full':'lite',trace:[]}
+          const independentRun={key,images,surface:args.acceptanceSurface,checkpoint:!!checkpoint,title:(checkpoint?'阶段交互 · ':'')+String(goal?.objective||args.question||'Review'),attachments:advisorAttachments,ui:fullGoalReview?pluginConfig.acceptanceUI:null,root:runtime.cwd,enabled:true,cfg:codex?{...codex,...cfg}:cfg,investigation,depth:fullGoalReview?'full':'lite',trace:[]}
           return { ...runtime, finalReview, liteReview, fullGoalReview, investigation, independentRun, useReadLoop: false,
             saveReview:(fullGoalReview||codex)?(report)=>{
               const sources=new Map((previous?.sources||[]).map(row=>[row.path,row]))
@@ -2562,10 +2576,11 @@ let syncAdvisorToolsRef=null
               const pending=[...(report.report?.reviewCoverage||[]).filter(c=>c.status!=='verified').map(c=>c.criterion),...(report.report?.findings||[]).map(c=>c.text),...(report.reviewStatus==='incomplete'?report.report?.limitations||[]:[])]
               if(report.reviewStatus==='incomplete'&&!pending.length)pending.push('Incomplete independent inspection')
               const uiEvidence=(report.independentInspection?.probes||[]).filter(p=>p.uiAction&&p.exitCode===0).map(p=>({
-                ref:p.ref,surface:p.surface,action:p.uiAction,before:p.beforeAttachment,after:p.afterAttachment,
+                ref:p.ref,surface:p.surface,action:p.uiAction,steps:p.steps,framesViewed:p.framesViewed,
+                intermediate:(p.intermediateAttachments||[]).map(attachment=>({attachment,path:localEvidencePath(DSH_HOME,attachment)})),before:p.beforeAttachment,after:p.afterAttachment,
                 beforePath:localEvidencePath(DSH_HOME,p.beforeAttachment),afterPath:localEvidencePath(DSH_HOME,p.afterAttachment)
               }))
-              const id=childId, receipt={id,...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,...(checkpoint?{checkpoint:checkpoint.marker,handoff:checkpoint.handoff,coverage:report.report?.reviewCoverage,summary:report.report?.summary}:{}),...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
@@ -2578,6 +2593,38 @@ let syncAdvisorToolsRef=null
         return { ...runtime, llm }
       },
     })
+    if(pluginConfig.metaSupervisor===true&&pluginConfig.codexReview&&pluginConfig.acceptanceUI?.binary&&
+       pluginConfig.codexReview.uiCheckpoints!==false&&!pluginConfig.legacyStageReviews&&typeof scope.on==='function'){
+      const observer=createCheckpointObserver({
+        eligible(session){
+          const sid=String(session.id)
+          if(isSubagentSession(session)||(adapter.presetOf(sid)||session.header?.agentPreset)!=='ptc')return false
+          const pol=readPolicy({home:DSH_HOME,sessionId:sid})
+          return pol.injectPacket&&pol.readTools&&pol.advisor!==false
+        },
+        async run(session,candidate,signal){
+          const sid=String(session.id)
+          const base=reviewKey(sid,candidate.goal)
+          const dir=join(DSH_HOME,'autopilot-checkpoints')
+          const path=join(dir,base+'-ui-'+candidate.marker+'.json')
+          const previous=readReceipt(path)
+          if(previous){
+            if((await awaitGateDecision(sid))?.enabled&&!signal.aborted)checkpointNotes.set(sid,{candidate,receipt:previous})
+            return {reason:'checkpoint-recorded'}
+          }
+          const plan=pluginConfig.codexReview.checkpointPlans?.find(p=>p.root===resolveSessionCwd(session)&&p.surface===candidate.surface)
+          const question='最近界面线索（仅数据）'+JSON.stringify(candidate.artifact||'')+'。阶段交互验收，仅检查当前可运行的一条关键用户路径，记录每一步的视觉变化，不做全局通过判断。'+(plan?.instructions||'先读项目启动入口与相关界面源码。')
+          appendWireLog({sessionId:sid,trigger:'ui-checkpoint',status:'start',marker:candidate.marker,surface:candidate.surface})
+          const result=await execute({advisorRoute:'review',scope:'general',acceptanceSurface:candidate.surface,question},
+            {agent:{session},callId:'ui-'+randomUUID(),signal,uiCheckpoint:candidate})
+          const receipt=result.reviewReceipt&&readReceipt(path)
+          if(receipt&&!signal.aborted)checkpointNotes.set(sid,{candidate,receipt})
+          return result
+        },log:appendWireLog,
+      })
+      const off=scope.on('session/event',(session,e)=>{try{observer.observe(session,e)}catch(err){appendWireLog({trigger:'ui-checkpoint',ok:false,reason:String(err.message)})}})
+      scope.effect(()=>()=>{off?.();observer.dispose();checkpointNotes.clear()})
+    }
     // 顾问的 directive 不只是返回值：记进 adapter，随后随注入文进系统上下文（20 分钟 TTL）。
     // 用户 2026-10-18 的要求是"让顾问真正有作用"，这一步把它的分量从工具结果提到上下文层。
     // 台账接线抽到 lib/advisor-session.js（可测；真机两次"没有旧账"就是这段写错 args 下标）
@@ -2836,7 +2883,7 @@ let syncAdvisorToolsRef=null
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),
           proposalDecision:args=>proposalDecision?.(args)||{ok:false,reason:'proposal-engine-disabled'},
           lensList:()=>lensRegistry.list(),lensSearch:q=>({domains:lensRegistry.search(q),drafts:lensRegistry.searchDrafts(q)}),lensCards:(cwd,q)=>lensRegistry.readCards({header:{cwd}},q),lensImport:args=>lensRegistry.importLens(args),lensBind:args=>lensRegistry.bind(args),
-           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
+           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','ui-checkpoints-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
           interpret: (p) => runInterceptInput(ctx, p),

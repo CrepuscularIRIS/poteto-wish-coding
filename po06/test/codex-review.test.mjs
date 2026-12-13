@@ -40,7 +40,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   let value
   if(p.tool==='list_projects')value={projects:[{projectKind:'local',projectId:'A',hostId:'local',rootPaths:[__dirname]}]}
   if(p.tool==='create_thread'){
-   assert.equal(args.target.projectId,'A');assert.equal(args.thinking,'high');assert.match(args.prompt,/test goal/)
+   assert.equal(args.target.projectId,'A');assert.equal(args.thinking,'medium');assert.match(args.prompt,/test goal/)
    value={threadId:'visible',hostId:'local'}
   }
   if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:String(round)}}
@@ -53,11 +53,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  if(method==='thread/read'){
   assert.equal(p.threadId,'visible')
   turns.push({id:String(round),status:'completed',items:[{type:'agentMessage',text:round?'done':JSON.stringify({requests:[{tool:'review_inspect',operation:'read',path:'main.js'}]})}]})
-  result={thread:{cwd:__dirname,model:'gpt-6.2-sol',reasoningEffort:'high',turns}}
+  result={thread:{cwd:__dirname,model:'gpt-6.3-astra',reasoningEffort:'medium',turns}}
  }
  console.log(JSON.stringify({id,result}))
 })`,{mode:0o700})
-  const run={root,enabled:true,depth:'lite',title:'sample',cfg:{binary,pipeDirectory:root,model:'gpt-6.2-sol',reasoningEffort:'high'},trace:[]}
+  const run={root,enabled:true,depth:'lite',title:'sample',cfg:{binary,pipeDirectory:root,model:'gpt-6.3-astra',reasoningEffort:'medium'},trace:[]}
   const review=()=>Array.fromAsync(streamCodexReview({system:'test goal',messages:[],signal:AbortSignal.timeout(8000)},run))
   assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
   assert.equal(run.codexThreadId,'visible')

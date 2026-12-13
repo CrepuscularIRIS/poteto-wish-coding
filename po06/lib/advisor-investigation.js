@@ -102,9 +102,10 @@ export function inspectIndependent(run,args) {
 // A reviewer may author a diagnostic program and run it, but never modify the
 // Worker's source. Each probe gets a fresh scratch filesystem and no network.
 // No unsandboxed fallback, including on hosts without bubblewrap.
+const uiActionSchema={type:'object',additionalProperties:false,required:['tool','arguments'],properties:{appName:{type:'string',description:'Accessible app or bundle name to inspect before targeting a control.'},tool:{type:'string',enum:['click','press_key','type_text']},arguments:{type:'object',additionalProperties:true}},description:'Desktop acceptance: after script launches the actual app and returns, perform one Computer Use action (e.g. click with name and role) and attach before/after screenshots.'}
 export const PROBE_PARAMETERS={
  type:'object',additionalProperties:false,required:['description','script'],
- properties:{uiAction:{type:'object',additionalProperties:false,required:['tool','arguments'],properties:{appName:{type:'string',description:'Accessible app or bundle name to inspect before targeting a control.'},tool:{type:'string',enum:['click','press_key','type_text']},arguments:{type:'object',additionalProperties:true}},description:'Desktop acceptance: after script launches the actual app and returns, perform one Computer Use action (e.g. click with name and role) and attach before/after screenshots.'},inputs:{type:'array',maxItems:96,items:{type:'string'},description:'Additional project files required by the program, relative paths. Previously inspected files are included.'},surface:{type:'string',enum:['code','browser','desktop'],description:'GUI uses a private virtual display and the configured stdio computer-use MCP binary. Browser executable is /opt/google/chrome/chrome. No host desktop or external network.'},description:{type:'string',description:'Specific behavior or requirement under test.'},
+ properties:{uiAction:uiActionSchema,uiActions:{type:'array',minItems:1,maxItems:4,items:uiActionSchema,description:'Use instead of uiAction to test a sequence in one app instance. Returns initial screenshot and one screenshot after each confirmed action.'},inputs:{type:'array',maxItems:96,items:{type:'string'},description:'Additional project files required by the program, relative paths. Previously inspected files are included.'},surface:{type:'string',enum:['code','browser','desktop'],description:'GUI uses a private virtual display and the configured stdio computer-use MCP binary. Browser executable is /opt/google/chrome/chrome. No host desktop or external network.'},description:{type:'string',description:'Specific behavior or requirement under test.'},
  script:{type:'string',description:'Bash script, run from /workspace (read-only). Write temporary programs into /scratch, e.g. via a heredoc. No project writes.'}}
 }
 const MARKER='__WISH_REVIEW_PROBE_STARTED__\n'
@@ -141,7 +142,9 @@ const probeImageAllowed=args=>['desktop','browser'].includes(args.surface)
 export async function runIndependentProbe(run,args,{signal,onImage}={}){
  if(!run?.enabled||run.depth!=='full'||!run.root)return reject('Only the active full Goal reviewer can execute probes.')
  if(typeof args?.description!=='string'||!args.description.trim()||typeof args?.script!=='string'||!args.script.trim()||args.script.length>16000)return reject('Provide a specific description and a bounded verification script.')
- if(args.uiAction && (!['desktop','browser'].includes(args.surface)||!['click','press_key','type_text'].includes(args.uiAction.tool)||!args.uiAction.arguments||typeof args.uiAction.arguments!=='object'||Array.isArray(args.uiAction.arguments)||JSON.stringify(args.uiAction).length>4000))return reject('Invalid Computer Use action.')
+ const actions=args.uiActions??(args.uiAction?[args.uiAction]:[])
+ if(!Array.isArray(actions)||actions.length>4||args.uiActions&&(!actions.length||args.uiAction)||
+    actions.some(a=>!['desktop','browser'].includes(args.surface)||!['click','press_key','type_text'].includes(a?.tool)||!a.arguments||typeof a.arguments!=='object'||Array.isArray(a.arguments)||JSON.stringify(a).length>4000))return reject('Invalid Computer Use action.')
  const attempts=run.trace.filter(r=>r.tool===PROBE_TOOL).length
  if(attempts>=PROBE_LIMIT||run.probeRunning)return reject('Probe budget or concurrency limit reached.')
  const ref='probe:'+(attempts+1),started=Date.now()
@@ -149,12 +152,12 @@ export async function runIndependentProbe(run,args,{signal,onImage}={}){
  let result
  const heartbeat=setInterval(()=>run.onActivity?.(),10000);heartbeat.unref?.()
  try{
-   const command=probeMounts(run,args)
+   const command=probeMounts(run,{...args,uiAction:actions.length>0})
    const inputs=[...new Set(args.inputs||[])].map(path=>({path,sha256:artifactHash(run.root,path)}))
    if(inputs.some(row=>!row.sha256))throw Error('probe-input-unavailable')
-   result=await new Promise(resolve=>execFile('/usr/bin/bwrap',[...command,args.script,...(args.uiAction?[JSON.stringify(args.uiAction)]:[])],{encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024,signal},(error,stdout,stderr)=>{
+   result=await new Promise(resolve=>execFile('/usr/bin/bwrap',[...command,args.script,...(actions.length?[JSON.stringify(actions)]:[])],{encoding:'utf8',timeout:120000,maxBuffer:5*1024*1024,signal},(error,stdout,stderr)=>{
      let raw=String(stdout),actionResult
-     if(args.uiAction && !error){
+     if(actions.length && !error){
        const match=raw.match(/^__WISH_CUA__(.+)$/m)
        if(match){try{actionResult=JSON.parse(match[1]);raw=raw.slice(0,match.index)}catch{}}
      }
@@ -177,10 +180,16 @@ export async function runIndependentProbe(run,args,{signal,onImage}={}){
      try{const attachment=await run.attachments.saveImage({data,mediaType:'image/png',name});onImage?.(data);return attachment}catch{}
    }
  }
- const beforeAttachment=await save(actionResult?.before,'acceptance-before.png')
- const attachment=await save(actionResult?.after||encoded,'acceptance.png')
+ const frames=[]
+ if(actions.length&&actionResult?.frames?.length===actions.length+1&&actionResult.steps?.length===actions.length&&
+   actions.every((a,i)=>actionResult.steps[i]?.confirmed===true&&actionResult.steps[i].tool===a.tool)){
+   for(const [i,frame] of actionResult.frames.entries())frames.push(await save(frame,i===0?'acceptance-before.png':i===actions.length?'acceptance.png':'acceptance-step-'+i+'.png'))
+ }
+ const beforeAttachment=frames[0],attachment=frames.at(-1)||await save(encoded,'acceptance.png')
+ const confirmed=frames.length&&frames.every(Boolean)&&actionResult.steps.some(s=>s.changed)
+ const interaction=confirmed?{beforeAttachment,uiAction:actions[0].tool,steps:actionResult.steps,intermediateAttachments:frames.slice(1,-1)}:{}
  const completed=result.launched&&Number.isInteger(result.exitCode)
- const receipt={ref,surface:args.surface||'code',scriptSha256:createHash('sha256').update(args.script).digest('hex'),description:args.description.slice(0,500),...(attachment?{afterAttachment:attachment}:{}),...(beforeAttachment&&attachment&&actionResult.before!==actionResult.after&&actionResult?.tool===args.uiAction?.tool?{beforeAttachment,uiAction:actionResult.tool}:{}),...result,completed,ms:Date.now()-started}
+ const receipt={ref,surface:args.surface||'code',scriptSha256:createHash('sha256').update(args.script).digest('hex'),description:args.description.slice(0,500),...(attachment?{afterAttachment:attachment}:{}),...interaction,...result,completed,ms:Date.now()-started}
  run.trace.push({tool:PROBE_TOOL,args:{description:receipt.description,scriptSha256:receipt.scriptSha256},ok:completed,resultAvailable:completed,evidence:null,probe:{...receipt,stdout:receipt.stdout.slice(0,2500),stderr:receipt.stderr.slice(0,2500)}})
  run.onEvent?.({kind:'tool',tool:PROBE_TOOL,target:receipt.description,ok:completed&&receipt.exitCode===0,ms:receipt.ms})
  return {ok:completed,...receipt,...(attachment?{attachment}:{}),remaining:PROBE_LIMIT-attempts-1}

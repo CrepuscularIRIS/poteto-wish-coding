@@ -105,11 +105,11 @@ t('工具的思维增量进 sink（开工具时界面才有"思考"可显示）'
 })
 
 // A failed interpretation stays in the same run; the streamed reasoning and usage are retained.
-t('tool prose is rejected by the production parser without a tool-free retry', async () => {
+t('repeated prose fails closed after one tool-free repair', async () => {
   const root = tmpRoot()
   const llm = stubLlm([
     [reasonDelta('先检查当前文件的内容'), textDelta('我看了 note.txt，内容是 hello。'), usageChunk(11), finish()],
-    [textDelta('{"intent":{"text":"unused retry"},"add":[],"scaffold":[],"ask":[]}'), usageChunk(99), finish()],
+    [textDelta('still no JSON'), usageChunk(99), finish()],
   ])
   const seen = []
   const r = await interpretViaLlm({
@@ -118,9 +118,9 @@ t('tool prose is rejected by the production parser without a tool-free retry', a
     onDelta: delta => seen.push(delta),
   })
   eq(r.via, 'tools', 'retain the actual tool-path result')
-  eq(llm.calls.length, 1, 'no alternate no-tools model call is authorized')
+  eq(llm.calls.length, 2, 'one format repair only')
   ok(seen.some(delta => String(delta.reasoning || '').includes('先检查当前文件的内容')), 'reasoning reaches the UI even when parsing fails')
-  eq(r.usage.totalTokens, 11, 'account for the rejected call without invented retry usage')
+  eq(r.usage.totalTokens, 110, 'account for both rejected replies')
   const parsed = await handleUserInput({}, { id: 'tool-prose' }, {
     messageId: 'prose-run', text: 'x', interpret: async () => { if (r.error) throw new Error(r.error); return r.text },
   })
@@ -262,8 +262,8 @@ t('mixed output recovers the complete v3 object with a visible warning in the sa
 t('Wish retries malformed final JSON once, tool-free, and accounts for both responses', async () => {
   const invalid = '{"intent":{"text":"fix"},"add":["one" "two"]}'
   const valid = '{"intent":{"text":"fix"},"add":[],"scaffold":[],"ask":[]}'
-  for (const second of [invalid, valid]) {
-    const llm = stubLlm([[textDelta(invalid), usageChunk(19), finish()], [textDelta(second), usageChunk(3), finish()]])
+  for (const first of [invalid, "I will inspect the project now."]) for (const second of [invalid, valid]) {
+    const llm = stubLlm([[textDelta(first), usageChunk(19), finish()], [textDelta(second), usageChunk(3), finish()]])
     const r = await interpretViaLlm({
       llm, cfg: { provider: 'p', model: 'm' }, userPrompt: 'fix', system: 'S+TOOLS',
       tools: { enabled: true, root: tmpRoot(), count: 2 },

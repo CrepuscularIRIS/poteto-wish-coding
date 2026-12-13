@@ -833,7 +833,7 @@ export async function runReadOnlyToolLoop(opts) {
     const serializedCall = /^\s*<\s*[｜|]DSML[｜|]\s*(?:function_)?(?:calls|invoke)\b/i.test(r.text)
     const finishKind = typeof r.finish === 'object' ? r.finish?.kind : r.finish
     const completed = ['stop', 'end', 'complete', 'completed'].includes(finishKind)
-    const badJson = o.wishFormat && completed && !calls.length && /^\s*(?:```(?:json)?\s*)?\{/i.test(r.text) && !extractJson(r.text).ok
+    const badJson = !serializedCall && o.wishFormat && completed && !calls.length && !!r.text?.trim() && !extractJson(r.text).ok
     if (o.wishFormat && (serializedCall || (!useTools && calls.length) || badJson)) {
       if (formatRetry) { text = ''; error = badJson ? 'wish-format-invalid-json' : 'wish-format-tool-markup'; break }
       formatRetry = true

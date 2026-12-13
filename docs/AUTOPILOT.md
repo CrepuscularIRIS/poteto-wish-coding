@@ -31,8 +31,16 @@
 
 ## Codex Desktop 验收
 
-在 Linux 上打开 Codex Desktop，登录并添加工作目录所在项目。配置示例见 [profile](../examples/profile.patch.yml)。启用 `codexReview` 后，独立审查通过 Desktop 自带的 App Server 和 codex_app 工具创建当前项目下的 Sol High 会话。要求本机版本提供 create_thread、wait_threads 和 send_message_to_thread。按真实目录选最深的本地项目，找不到或连接失败时返回未完成。未配置时兼容原有 advisorModels.review。
+在 Linux 上打开 Codex Desktop，登录并添加工作目录所在项目。配置示例见 [profile](../examples/profile.patch.yml)。启用 `codexReview` 后，独立审查通过 Desktop 自带的 App Server 和 codex_app 工具创建当前项目下的 GPT-6.3 Astra Medium 会话。要求本机版本提供 create_thread、wait_threads 和 send_message_to_thread。按真实目录选最深的本地项目，找不到或连接失败时返回未完成。未配置时兼容原有 advisorModels.review。
 
-一次验收使用一个会话。Sol 最多分四批提出读取与测试请求，DSH 校验路径并隔离执行，将证据发回同一会话。预览图使用临时文件，结束后清理。验收回执保存 Codex 会话 ID、项目 ID 和源码及探针输入的 SHA-256。版本变化后须重新核验。普通实现由主模型本地检查。
+一次验收使用一个会话。Astra 最多分四批提出读取与测试请求，DSH 校验路径并隔离执行，将证据发回同一会话。预览图使用临时文件，结束后清理。验收回执保存 Codex 会话 ID、项目 ID 和源码及探针输入的 SHA-256。版本变化后须重新核验。普通实现由主模型本地检查。
 
 Desktop 会话沿用 Desktop 本身的权限，提示要求只读，DSH 的沙箱只约束经 review_probe 运行的程序。内置浏览器能力随宿主而异，单独的浏览器回复不能替代 DSH 的交互回执。中途取消会终止本地桥接，已提交的 Desktop 回合可能继续结束，不会自动关掉 Goal。
+
+### 交互阶段验收
+
+PTC 主会话启用 metaSupervisor、codexReview、带哈希的 acceptanceUI 及顾问读取权限时，插件在交互 Goal 首次交给审查者或完成界面待办后异步发起验收。后续须有新截图或界面文件改动再交接，单会话冷却一小时。挂载到已有会话时只考虑当前目标最近一次交接。设置 codexReview.uiCheckpoints 为 false 可停用阶段验收。
+
+单步用 uiAction，多步用 uiActions（同一实例 1–4 步）。Codex Desktop 申请独立读取与隔离探针，Linux Computer Use 在虚拟显示器中操作。验收要求实际控件响应、截图发生变化、Desktop 打开该探针的全部截图并在判据中引用回执。缺少界面时不会退到用户当前桌面。可在本地 codexReview.checkpointPlans 配置按 root 绝对路径和 surface 精确匹配的 instructions，注明启动方法与路径，勿放入账号、密钥或个人数据。
+
+阶段回执在 DSH_HOME/autopilot-checkpoints，终审在 DSH_HOME/autopilot-reviews。阶段结论仅覆盖已测试路径。独立终审仍需核对完整 Goal 和交付版本。

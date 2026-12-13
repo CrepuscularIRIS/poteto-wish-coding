@@ -28,8 +28,9 @@
 
     codexReview:
       binary: /usr/lib/chatgpt/resources/codex
-      model: gpt-6.2-sol
-      reasoningEffort: high
+      model: gpt-6.3-astra
+      reasoningEffort: medium
+      uiCheckpoints: true
 
     # Optional: only enable the narrow recovery adapter for a model with this known behavior.
     # workerRecovery: {provider: litellm, model: "glm-5.4[1m]"}

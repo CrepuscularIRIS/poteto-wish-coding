@@ -34,7 +34,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  const {id,method,params:p}=JSON.parse(line)
  if(!id)return
  let result={}
- if(method==='thread/start'){model=p.model;result={thread:{id:'launcher'}}}
+ if(method==='thread/start'){
+  model=p.model
+  if(p.permissions){
+   assert.equal(p.permissions,':workspace');assert.equal(p.approvalPolicy,'on-request')
+   assert.equal(p.approvalsReviewer,'auto_review');assert.equal(p.cwd,__dirname)
+   result={thread:{id:'visible'},approvalPolicy:p.approvalPolicy,approvalsReviewer:model==='blocked'?'user':p.approvalsReviewer,activePermissionProfile:{id:p.permissions}}
+  }else{
+   assert.equal(p.sandbox,'read-only');assert.equal(p.approvalPolicy,'never')
+   result={thread:{id:'launcher'}}
+  }
+ }
+ if(method==='thread/settings/update'){
+  assert.equal(p.threadId,'visible');assert.equal(p.approvalsReviewer,'auto_review')
+  assert.equal(p.effort,'medium');assert.equal(p.permissions,':workspace')
+ }
  if(method==='mcpServer/tool/call'){
   const args=p.arguments
   let value
@@ -44,7 +58,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
    value={threadId:'visible',hostId:'local'}
   }
   if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:String(round)}}
-  if(p.tool==='send_message_to_thread'){
+  if(p.tool==='move_thread_to_project'){
+   assert.equal(turns.length,1);assert.equal(args.projectId,'A');assert.equal(args.threadId,'visible')
+   value={threadId:'visible'}
+  }
+  if(p.tool==='send_message_to_thread'&&args.prompt.includes('test goal')){
+    assert.equal(args.threadId,'visible');assert.equal(args.thinking,'medium')
+    value={threadId:'visible'}
+  }else if(p.tool==='send_message_to_thread'){
    assert.equal(args.threadId,'visible');assert.match(args.prompt,/read:main.js/);assert.match(args.prompt,/let count/)
    round++;value={}
   }
@@ -62,6 +83,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
   assert.equal(run.codexThreadId,'visible')
   assert.equal(run.trace[0].evidence.path,'main.js')
+  run.cfg.approvalMode='unknown'
+  await assert.rejects(review(),/unsupported-approval-mode/)
+  run.cfg.approvalMode='approve-for-me'
+  assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
+  assert.equal(run.approvalsReviewer,'auto_review')
+  run.cfg.model='blocked'
+  await assert.rejects(review(),/approval-settings-mismatch/)
   run.cfg.model='other'
   await assert.rejects(review(),/settings-mismatch/)
   chmodSync(root,0o755)

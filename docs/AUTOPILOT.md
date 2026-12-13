@@ -31,11 +31,13 @@
 
 ## Codex Desktop 验收
 
-在 Linux 上打开 Codex Desktop，登录并添加工作目录所在项目。配置示例见 [profile](../examples/profile.patch.yml)。启用 `codexReview` 后，独立审查通过 Desktop 自带的 App Server 和 codex_app 工具创建当前项目下的 GPT-6.3 Astra Medium 会话。要求本机版本提供 create_thread、wait_threads 和 send_message_to_thread。按真实目录选最深的本地项目，找不到或连接失败时返回未完成。未配置时兼容原有 advisorModels.review。
+在 Linux 上打开 Codex Desktop，登录并添加工作目录所在项目。配置示例见 [profile](../examples/profile.patch.yml)。启用 `codexReview` 后，独立审查通过 Desktop 自带的 App Server 和 codex_app 工具创建当前项目下的 GPT-6.3 Astra Medium 会话。要求本机版本提供 list_projects、wait_threads 和 send_message_to_thread。按真实目录选最深的本地项目，找不到或连接失败时返回未完成。未配置时兼容原有 advisorModels.review。
 
 一次验收使用一个会话。Astra 最多分四批提出读取与测试请求，DSH 校验路径并隔离执行，将证据发回同一会话。预览图使用临时文件，结束后清理。验收回执保存 Codex 会话 ID、项目 ID 和源码及探针输入的 SHA-256。版本变化后须重新核验。普通实现由主模型本地检查。
 
-Desktop 会话沿用 Desktop 本身的权限，提示要求只读，DSH 的沙箱只约束经 review_probe 运行的程序。内置浏览器能力随宿主而异，单独的浏览器回复不能替代 DSH 的交互回执。中途取消会终止本地桥接，已提交的 Desktop 回合可能继续结束，不会自动关掉 Goal。
+省略 codexReview.approvalMode 时通过 create_thread 沿用 Desktop 默认权限。设置为 `approve-for-me` 时，插件在匹配的本地项目根目录新建空会话，指定 `:workspace`、`on-request` 和 `auto_review`，检查启用结果并释放写入锁。Desktop 负责发送第一条验收任务及所有后续证据。首轮结束后通过 move_thread_to_project 关联项目。该模式需要支持上述设置的 App Server。权限不匹配时返回错误，不自动扩大权限。既有会话及全局配置保持不变。
+
+审批方式只影响新建验收会话的审批流程。提示要求只读，DSH 的沙箱只约束经 review_probe 运行的程序。内置浏览器能力随宿主而异，单独的浏览器回复不能替代 DSH 的交互回执。中途取消会终止本地桥接，已提交的 Desktop 回合可能继续结束，不会自动关掉 Goal。
 
 ### 交互阶段验收
 

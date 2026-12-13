@@ -2580,7 +2580,7 @@ let syncAdvisorToolsRef=null
                 intermediate:(p.intermediateAttachments||[]).map(attachment=>({attachment,path:localEvidencePath(DSH_HOME,attachment)})),before:p.beforeAttachment,after:p.afterAttachment,
                 beforePath:localEvidencePath(DSH_HOME,p.beforeAttachment),afterPath:localEvidencePath(DSH_HOME,p.afterAttachment)
               }))
-              const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,...(checkpoint?{checkpoint:checkpoint.marker,handoff:checkpoint.handoff,coverage:report.report?.reviewCoverage,summary:report.report?.summary}:{}),...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,...(checkpoint?{checkpoint:checkpoint.marker,handoff:checkpoint.handoff,coverage:report.report?.reviewCoverage,summary:report.report?.summary}:{}),...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId,approvalsReviewer:independentRun.approvalsReviewer}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,

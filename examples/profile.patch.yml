@@ -30,6 +30,8 @@
       binary: /usr/lib/chatgpt/resources/codex
       model: gpt-6.3-astra
       reasoningEffort: medium
+      # Optional, only for new acceptance chats. Omit for Desktop defaults.
+      approvalMode: approve-for-me
       uiCheckpoints: true
 
     # Optional: only enable the narrow recovery adapter for a model with this known behavior.

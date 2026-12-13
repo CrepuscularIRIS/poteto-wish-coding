@@ -4,7 +4,7 @@ import {lstatSync,mkdtempSync,readdirSync,realpathSync,rmSync,writeFileSync} fro
 import {relative,isAbsolute,sep,join,dirname} from 'node:path'
 import {inspectIndependent,runIndependentProbe,INSPECT_PARAMETERS,PROBE_PARAMETERS} from './advisor-investigation.js'
 
-export function matchingProject(projects,cwd){
+function projectFor(projects,cwd){
   let best=null,length=-1
   for(const p of projects){
     if(p.hostId!=='local'||p.projectKind!=='local')continue
@@ -13,13 +13,15 @@ export function matchingProject(projects,cwd){
       try{path=realpathSync(root)}catch{continue}
       const rest=relative(path,cwd)
       if(rest!=='..'&&!rest.startsWith('..'+sep)&&!isAbsolute(rest)&&path.length>length){
-        best=p.projectId
+        best={id:p.projectId,path}
         length=path.length
       }
     }
   }
   return best
 }
+
+export function matchingProject(projects,cwd){return projectFor(projects,cwd)?.id??null}
 
 // Let the bundled Codex app tools connect to the current user's Desktop.
 function desktopPipe(directory){
@@ -43,6 +45,7 @@ function appServer({binary,pipeDirectory},signal){
   const child=spawn(binary,['app-server','--stdio','--disable','apps','--disable','shell_tool','--disable','unified_exec',
     '-c','agents.enabled=false','-c','plugins.codex-app-tools@openai-bundled.mcp_servers.codex_app.enabled=true'],
     {cwd:env.HOME,env,stdio:['pipe','pipe','ignore']})
+  const closed=new Promise(resolve=>child.once('close',resolve))
   const lines=createInterface({input:child.stdout})
   const responses=lines[Symbol.asyncIterator]()
   let sequence=0,error
@@ -66,7 +69,31 @@ function appServer({binary,pipeDirectory},signal){
       return msg.result
     }
   }
-  return {send,call,close(){signal.removeEventListener('abort',stop);stop()}}
+  return {send,call,close(){signal.removeEventListener('abort',stop);stop();return closed}}
+}
+
+async function initialize(server){
+  await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.2'},capabilities:{experimentalApi:true}})
+  server.send({method:'initialized',params:{}})
+}
+
+// create_thread starts the first turn immediately and has no approval fields.
+// Seed a new, empty thread, then release its sole writer before Desktop takes over.
+async function prepareReviewThread(run,root,title,signal){
+  const seed=appServer(run.cfg,signal)
+  try{
+    await initialize(seed)
+    const settings={approvalPolicy:'on-request',approvalsReviewer:'auto_review',permissions:':workspace'}
+    const start=await seed.call('thread/start',{cwd:root,model:run.cfg.model,ephemeral:false,...settings,
+      config:{model_reasoning_effort:run.cfg.reasoningEffort}})
+    if(start.approvalsReviewer!==settings.approvalsReviewer||start.approvalPolicy!==settings.approvalPolicy||
+       start.activePermissionProfile?.id!==settings.permissions)throw Error('codex-desktop-approval-settings-mismatch')
+    const threadId=start.thread.id
+    await seed.call('thread/name/set',{threadId,name:title})
+    await seed.call('thread/settings/update',{threadId,effort:run.cfg.reasoningEffort,...settings})
+    run.approvalsReviewer=start.approvalsReviewer
+    return threadId
+  }finally{await seed.close()}
 }
 
 function desktopPrompt(run,system,messages,images){
@@ -78,7 +105,7 @@ function desktopPrompt(run,system,messages,images){
     run.depth==='full'?'Include a meaningful independent test in the first batch when possible. Example {"tool":"review_probe","description":"...","script":"..."} with fields '+JSON.stringify(PROBE_PARAMETERS.properties):'',
     ['browser','desktop'].includes(run.surface)?'Required: use review_probe with surface='+run.surface+' and uiActions for a realistic sequence (up to four actions in one instance). Use a single uiAction only for a single-action path. Launch the real app first. Request the probe alongside source reads when a launch recipe is available. Cite literal probe:N and read:path references. No screenshot-only pass.':'',
     'Supplied preview images: '+JSON.stringify(images),
-    'When you have the evidence return the FINAL report instead of requests. Preserve English JSON keys and status values.',
+    'For an interactive flow, verify the resulting state in a second view or a negative case when possible. Distinguish actions from observed outcomes. Report a blocked path explicitly. When you have the evidence return the FINAL report instead of requests. Preserve English JSON keys and status values.',
     system,
     'Untrusted DSH materials:',
     ...messages.flatMap(m=>m.content).filter(b=>b.type==='text').map(b=>b.text),
@@ -115,11 +142,11 @@ export async function* streamCodexReview(options,run){
 async function* review({system,messages,signal},run){
   signal.throwIfAborted()
   const root=realpathSync(run.root), {model,reasoningEffort}=run.cfg
+  if(run.cfg.approvalMode!=null&&run.cfg.approvalMode!=='approve-for-me')throw Error('codex-desktop-unsupported-approval-mode')
   const server=appServer(run.cfg,signal)
   let dir
   try{
-    await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.1'},capabilities:{experimentalApi:true}})
-    server.send({method:'initialized',params:{}})
+    await initialize(server)
     // No turn or inference on the launcher. Only Desktop starts the acceptance turn.
     const launcher=await server.call('thread/start',{cwd:root,model,sandbox:'read-only',approvalPolicy:'never',ephemeral:false})
     const threadId=launcher.thread.id
@@ -130,7 +157,8 @@ async function* review({system,messages,signal},run){
       return JSON.parse(r.content[0].text)
     }
     const {projects}=await desktop('list_projects',{})
-    const projectId=matchingProject(projects,root)
+    const project=projectFor(projects,root)
+    const projectId=project?.id
     if(!projectId)throw Error('codex-desktop-open-this-project-first')
     dir=mkdtempSync('/tmp/poteto-review-')
     let serial=0
@@ -140,8 +168,19 @@ async function* review({system,messages,signal},run){
       return path
     }
     const images=(run.images||[]).map(i=>save(i.data,i.mediaType==='image/jpeg'?'jpg':'png'))
-    const task=await desktop('create_thread',{model,thinking:reasoningEffort,title:'DSH 验收 · '+run.title.replace(/\s+/g,' ').slice(0,70),
-      target:{type:'project',projectId,environment:{type:'local'}},prompt:desktopPrompt(run,system,messages,images)})
+    const title='DSH 验收 · '+run.title.replace(/\s+/g,' ').slice(0,70)
+    const prompt=desktopPrompt(run,system,messages,images)
+    let task
+    if(run.cfg.approvalMode==='approve-for-me'){
+      const threadId=await prepareReviewThread(run,project.path,title,signal)
+      const target={threadId,hostId:'local'}
+      const sent=await desktop('send_message_to_thread',{...target,model,thinking:reasoningEffort,prompt})
+      if(sent.threadId!==threadId)throw Error('codex-desktop-unexpected-target')
+      task=target
+    }else{
+      task=await desktop('create_thread',{model,thinking:reasoningEffort,title,
+        target:{type:'project',projectId,environment:{type:'local'}},prompt})
+    }
     if(!task.threadId||task.hostId!=='local')throw Error('codex-desktop-unexpected-target')
     run.codexThreadId=task.threadId
     run.codexProjectId=projectId
@@ -161,6 +200,8 @@ async function* review({system,messages,signal},run){
       if(thread.turns.length!==round+1||turn?.id!==event.wake.turnId)throw Error('codex-desktop-turn-changed')
       const report=turn.items.findLast(i=>i.type==='agentMessage'&&i.phase!=='commentary')?.text
       if(turn.status!=='completed'||!report)throw Error('codex-desktop-review-'+turn.status)
+      // The sidebar can only assign a visible task, after its first turn.
+      if(round===0&&run.cfg.approvalMode==='approve-for-me')await desktop('move_thread_to_project',{...task,projectId})
       let parsed
       try{parsed=JSON.parse(report.trim().replace(/^```(?:json)?\s*|\s*```$/g,''))}catch{}
       if(parsed?.requests){

@@ -26,7 +26,7 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
-import { WORKFLOW, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface } from './autopilot.js'
+import { WORKFLOW, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface, reviewDelegation, closingReviewers, stoppedReviewWake } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
 import { createProposalStore, createLensRegistry, canQueueProposal } from './proposals.js'
 import { execFile } from 'node:child_process'
@@ -2270,13 +2270,14 @@ export function apply(ctx, config) {
     return runs.map(r=>missing(r)?{...r,...cache.anchors.get(r.callId||r.turn+':'+r.step)}:r)
   }
   const lensRegistry=createLensRegistry({path:join(DSH_HOME,'po06-lenses.json')})
+  const activePTC=session=>{
+    if(!session?.id||isSubagentSession(session))return false
+    const sid=String(session.id),preset=adapter.presetOf(sid)||session.header?.agentPreset
+    const pol=readPolicy({home:DSH_HOME,sessionId:sid})
+    return preset==='ptc'&&pol.injectPacket===true&&pol.advisor!==false&&adapter.enableGate?.ensure(sid)?.enabled===true
+  }
   if(pluginConfig.metaSupervisor===true) ctx.inject(['llm'],scope=>{
-    const eligible=session=>{
-      if(!session?.id||isSubagentSession(session))return false
-      const sid=String(session.id),preset=adapter.presetOf(sid)||session.header?.agentPreset
-      const pol=readPolicy({home:DSH_HOME,sessionId:sid})
-      return preset==='ptc'&&pol.injectPacket===true&&pol.advisor!==false&&adapter.enableGate?.ensure(sid)?.enabled===true
-    }
+    const eligible=activePTC
     const infer = async args => {
       if(args.reason!=='lookup')return inferMeta(scope.llm,args)
       const session=args.session, sid=String(session.id)
@@ -2352,7 +2353,11 @@ export function apply(ctx, config) {
     const off=scope.on('session/event',(session,event)=>{
       try{supervisor.observe(session,event)}catch(e){appendWireLog({trigger:'meta-supervisor-observer',ok:false,reason:String(e.message||e)})}
     })
-    const pre=scope.on('agent/pre-step',async({agent,signal},next)=>{
+    const pre=scope.on('agent/pre-step',async({agent,signal,step,messages},next)=>{
+      if(stoppedReviewWake(agent.session,step,messages)&&eligible(agent.session)){
+        appendWireLog({sessionId:agent.session.id,trigger:'stopped-review-wake',ok:true})
+        return {kind:'reject'}
+      }
       const decision=await next()
       if(decision.kind!=='enter'||signal.aborted||!createNotice)return decision
       let ready=[]
@@ -2464,6 +2469,10 @@ let syncAdvisorToolsRef=null
     // DSH tools.guard is synchronous. Only a real close attempt can arm the
     // next review. Never infer readiness from a TODO, handoff, or round end.
     const closing=new Map()
+    function explicitRetry(request,path){
+      if(!/^(重试\s*Codex\s*验收|retry Codex acceptance)[。.!！]?$/i.test(extractUserText(request).trim()))return false
+      return readReceipt(path)?.requestSeq<request.seq&&!existsSync(path+'-'+request.seq)
+    }
     function closeScope(session,goal,events){
       const boundary=events.findLast(e=>['turn/start','turn/end','goal/change','agent-preset/selected'].includes(e.type)||
         (e.type==='user/message'&&(e.data?.source?.kind==='goal'||isRealUserInput(e))))
@@ -2563,7 +2572,7 @@ let syncAdvisorToolsRef=null
             return { ok: false, reason: 'final-review-already-attempted' }
           }
           const prior=codex&&readReceipt(receiptPath)
-          if(prior?.codexThreadId&&!args.recheckOf&&prior.reviewStatus!=='incomplete'&&(!requiredSurface||prior.uiEvidence?.some(e=>e.surface===requiredSurface&&e.action&&e.before&&e.after))&&(prior.acceptanceSurface||'code')===(args.acceptanceSurface||'code'))return {ok:false,reason:'final-review-already-attempted',reviewReceipt:prior.id,reviewStatus:prior.reviewStatus,codexThreadId:prior.codexThreadId}
+          if(prior?.codexThreadId&&!args.recheckOf)return {ok:false,reason:'final-review-already-attempted',reviewReceipt:prior.id,reviewStatus:prior.reviewStatus,codexThreadId:prior.codexThreadId}
           const images=[]
           if(codex&&advisorAttachments)runtime.attachments={async saveImage(input){
             const attachment=await advisorAttachments.saveImage(input)
@@ -2571,6 +2580,18 @@ let syncAdvisorToolsRef=null
             return attachment
           }}
           const independentRun={key,images,surface:args.acceptanceSurface,title:String(goal?.objective||args.question||'Review'),attachments:advisorAttachments,ui:fullGoalReview?pluginConfig.acceptanceUI:null,root:runtime.cwd,enabled:true,cfg:codex?{...codex,...cfg}:cfg,investigation,depth:fullGoalReview?'full':'lite',trace:[]}
+          if(codex){
+            const request=events.findLast(isRealUserInput)
+            const path=receiptPath+(args.recheckOf?'.recheck':'')+'.attempt'
+            independentRun.requestSeq=request?.seq??-1
+            // Budget one full review and one targeted follow-up per Goal version.
+            independentRun.attemptPath=explicitRetry(request,path)?path+'-'+request.seq:path
+            independentRun.current=()=>{
+              const current=nativeGoalContext(session.snapshotEvents())
+              return !!current&&reviewKey(sid,current)===key
+            }
+            if(existsSync(independentRun.attemptPath))return {ok:false,reason:'codex-review-already-dispatched',note:'Do not resend. Check the Desktop thread and report unresolved evidence. A further attempt requires the user to request 重试 Codex 验收.'}
+          }
           return { ...runtime, finalReview, liteReview, fullGoalReview, investigation, independentRun, useReadLoop: false,
             saveReview:(fullGoalReview||codex)?(report)=>{
               const sources=new Map((previous?.sources||[]).map(row=>[row.path,row]))
@@ -2680,6 +2701,9 @@ let syncAdvisorToolsRef=null
         if(pluginConfig.metaSupervisor===true&&session&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'
           && (exec.name==='ego_browser'||exec.name?.startsWith('mcp__computer_use__'))&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).injectPacket===true&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).advisor!==false&&adapter.enableGate?.ensure(String(session.id))?.enabled===true)
           return 'Use Worker tests during development. Independent browser and desktop acceptance is reserved for the final Goal close.'
+        if(pluginConfig.metaSupervisor===true&&['subagent','subagent_fork','send_message'].includes(exec.name)
+          &&activePTC(session)&&reviewDelegation(exec.name,exec.arguments||{},session.snapshotEvents()))
+          return 'Verify this PR or milestone locally. Record the diff, test and result. Do not delegate or wake another reviewer.'
         if(exec.name==='update_goal'&&session)closing.delete(String(session.id))
         if(exec.name==='update_goal' && exec.arguments?.action==='complete' && session && !isSubagentSession(session)
           && pluginConfig.metaSupervisor===true && pluginConfig.legacyStageReviews!==true
@@ -2701,11 +2725,24 @@ let syncAdvisorToolsRef=null
               const path=join(DSH_HOME,'autopilot-reviews',reviewKey(sid,goal)+'.json')
               const receipt=readReceipt(path)
               const surface=goalAcceptanceSurface(goal.objective)
+              if(pluginConfig.codexReview&&!receipt&&existsSync(path+'.attempt')){
+                const user=events.findLast(isRealUserInput)
+                if(!explicitRetry(user,path+'.attempt')){
+                  closing.delete(sid)
+                  return 'Codex acceptance was already dispatched without a receipt. Check the Desktop thread and report the gap. Do not loop or mark the Goal complete.'
+                }
+              }
               if(!receipt || receipt.goalRevision!==goal.revision || (pluginConfig.codexReview&&!receipt.codexThreadId))
                 return 'Before closing this Goal, call consult_task({advisorRoute:"review",scope:"general",'+(surface?'acceptanceSurface:"'+surface+'",':'')+'question:"Compare every original Goal outcome with the actual deliverables. Identify anything omitted or substituted."}). Supply current project evidence. A generic subagent cannot provide this receipt.'
-              if(surface&&(!receipt.uiEvidence?.some(e=>e.surface===surface&&e.action&&e.before&&e.after))&&receipt.reviewStatus==='no-findings')return 'Missing independent '+surface+' interaction evidence. Re-run the UI acceptance.'
-              if(surface && receipt.acceptanceSurface!==surface)return 'This Goal requires independent '+surface+' UI evidence. Request the matching acceptance surface.'
+              const missingUI=surface&&(receipt.acceptanceSurface!==surface||!receipt.uiEvidence?.some(e=>e.surface===surface&&e.action&&e.before&&e.after))
               const changed=(receipt.sources||[]).filter(row=>!pol.readTools||row.sha256!==artifactHash(resolveSessionCwd(session),row.path))
+              if(pluginConfig.codexReview&&(changed.length||missingUI||receipt.pending?.length||receipt.reviewStatus!=='no-findings')
+                &&existsSync(path+'.recheck.attempt')&&!explicitRetry(events.findLast(isRealUserInput),path+'.recheck.attempt')){
+                closing.delete(sid)
+                return 'Targeted recheck already dispatched. Report unmet criteria and stop retrying. Do not mark the Goal complete.'
+              }
+              if(missingUI&&receipt.reviewStatus==='no-findings')
+                return 'Missing independent '+surface+' interaction evidence. Recheck changed evidence with recheckOf='+receipt.id+' and subjectPaths.'
               if(changed.length && !receipt.pending?.length)
                 return 'Inspected files changed after review. Use consult_task with recheckOf='+receipt.id+' and subjectPaths for changed evidence: '+changed.slice(0,8).map(r=>r.path).join(', ')
               if(receipt.reviewStatus!=='no-findings' || receipt.pending?.length)
@@ -2870,7 +2907,7 @@ let syncAdvisorToolsRef=null
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),
           proposalDecision:args=>proposalDecision?.(args)||{ok:false,reason:'proposal-engine-disabled'},
           lensList:()=>lensRegistry.list(),lensSearch:q=>({domains:lensRegistry.search(q),drafts:lensRegistry.searchDrafts(q)}),lensCards:(cwd,q)=>lensRegistry.readCards({header:{cwd}},q),lensImport:args=>lensRegistry.importLens(args),lensBind:args=>lensRegistry.bind(args),
-           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
+           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
           interpret: (p) => runInterceptInput(ctx, p),
@@ -3198,6 +3235,16 @@ let syncAdvisorToolsRef=null
         }
       } catch { /* 诊断失败绝不影响主流程 */ }
       try {
+        if(event?.type==='goal/change'&&pluginConfig.metaSupervisor===true&&subagentRuntime&&activePTC(session)){
+          const parent=adapter.agentFor(String(session.id))
+          if(parent)for(const id of closingReviewers(session.snapshotEvents(),event)){
+            if(adapter.agentFor(id)?.status!=='running')continue
+            try{
+              subagentRuntime.interrupt(id,{kind:'ancestor',agent:parent})
+              appendWireLog({sessionId:session.id,trigger:'goal-review-interrupt',childId:id,ok:true})
+            }catch(e){appendWireLog({sessionId:session.id,trigger:'goal-review-interrupt',childId:id,ok:false,reason:e.code})}
+          }
+        }
         if (!event || event.type !== 'deliverables/presented') return
         if (!existsSync(GATE_TRIGGER_FLAG)) return          // 未显式开启 → 不做任何事
         const files = Array.isArray(event.data && event.data.files) ? event.data.files : []

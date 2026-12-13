@@ -83,6 +83,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
   assert.equal(run.codexThreadId,'visible')
   assert.equal(run.trace[0].evidence.path,'main.js')
+  run.current=()=>false
+  await assert.rejects(review(),/codex-review-goal-changed/)
+  run.current=()=>true
+  run.attemptPath=join(root,'goal.attempt')
+  await review()
+  await assert.rejects(review(),/codex-review-already-dispatched/)
+  delete run.attemptPath
   run.cfg.approvalMode='unknown'
   await assert.rejects(review(),/unsupported-approval-mode/)
   run.cfg.approvalMode='approve-for-me'

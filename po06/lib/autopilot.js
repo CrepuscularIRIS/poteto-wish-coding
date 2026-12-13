@@ -10,6 +10,7 @@ export const WORKFLOW = [
   'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. The sidecar checks newly active work in a multi-item plan and a repeated failed command. Continue working while it runs.',
   'Goal: the Goal advisor supplies acceptance criteria for multi-phase or architectural work. The Worker owns the plan and any user clarification.',
   'Finish: inspect real behavior and report evidence in plain language. For an existing render needing polish use consult_task(entry="improve",advisorRoute="polish",images=[...]) with a current preview. Apply changes and compare the same view.',
+  'For each PR, check the diff and run the smallest relevant test locally. Record what changed and what you observed. Do not spawn, fork or wake a reviewer for a commit, PR, milestone or evidence update. A review record can be your own verified result.',
   'The Worker verifies ordinary work, every milestone and every continuation round locally. Never request Codex for a TODO, handoff, stage or round. Only when the entire original Goal is delivered, call update_goal(action="complete") with the exact goal_id and revision from get_goal. If the host requests final acceptance, call consult_task(advisorRoute="review",scope="general",question="Check each original Goal criterion against actual deliverables") with evidence and runnable entry points. Use acceptanceSurface=browser or desktop for UI. Resolve findings, then retry completion. Use recheckOf and changed subjectPaths only when requested.',
 ].join('\n')
 
@@ -97,4 +98,53 @@ export function recheckPlan(previous,id,targets,currentHash){
   if(!versions.length && previous.reviewStatus==='incomplete' && pending.length && previous.uiEvidence?.length && !previous.evidenceRecheck)
     return {pending,versions,evidenceRecheck:true}
   return versions.length?{pending:pending.length?pending:['Recheck previously inspected files after changes'],versions}:{error:pending.length?'reviewed-version-unchanged':'no-open-review-items'}
+}
+
+// Match the assignment, not a passing reference to a previous review in its context.
+export function reviewAssignment({name='',description='',label='',prompt=''}={}){
+  if(/^(?:code-?)?(?:review(?:er)?|audit(?:or)?|recheck)(?:-|$|\d)/i.test(name))return true
+  const role=/^(?:(?:please|you are|act as|a|an|the|perform|do|independent|read.only|final|code|pr|security)\s+)*(?:review(?:er)?|audit(?:or)?|recheck)\b/i
+  const task=/^(?:请|你是|作为|只做|负责|进行|独立|只读|代码|最终|增量|全局|安全|测试|项目|的|\s)*(?:审查|评审|复核|复查|验收|审计|核对\s*PR)/
+  const scoped=/^(?:只读|确认|你是|请对|对|第.{1,5}次|阶段收尾|PR\s*#?\d+).{0,48}(?:审查|复核|复查|评审|审计|验收)/i
+  return [description,label,prompt].some(text=>{
+    const head=String(text).trim().slice(0,160).split('\n',1)[0]
+    return role.test(head)||task.test(head)||scoped.test(head)
+  })
+}
+
+export function reviewDelegation(tool,args,events){
+  if(tool!=='send_message')return reviewAssignment(args)
+  const target=events.findLast(e=>e.type==='subagent/catalog'&&
+    (e.data.childId===args.agent||e.data.name===args.agent))
+  return (target&&reviewAssignment(target.data))||reviewAssignment({prompt:args.message})
+}
+
+// Scope cleanup to direct reviewers catalogued inside the preceding active Goal.
+export function closingReviewers(events,change){
+  const ids=new Set()
+  let goalId
+  for(let i=events.length-1;i>=0;i--){
+    const e=events[i]
+    if(e.seq>=change.seq)continue
+    if(e.type==='goal/change'){
+      const old=e.data.goal,next=change.data.goal
+      if(old?.phase!=='active'||(goalId&&old.id!==goalId))break
+      if(next?.phase==='active'&&next.id===old.id)return []
+      goalId=old.id
+      continue
+    }
+    if(e.type==='subagent/catalog'&&e.data.childId&&reviewAssignment(e.data))ids.add(e.data.childId)
+  }
+  return goalId?[...ids]:[]
+}
+
+// A settlement notice wakes an idle parent even after the user cleared the Goal.
+export function stoppedReviewWake(session,step,messages){
+  if(step!==1||!messages?.length||!messages.every(m=>m.source?.kind==='subagent-settled'&&
+    m.source.stopReason==='aborted'&&m.source.senderSessionId))return false
+  const events=session.snapshotEvents()
+  const change=events.findLast(e=>e.type==='goal/change')
+  if(!change||change.data.goal?.phase==='active')return false
+  return messages.every(m=>events.some(e=>e.type==='subagent/catalog'&&
+    e.data.childId===m.source.senderSessionId&&reviewAssignment(e.data)))
 }

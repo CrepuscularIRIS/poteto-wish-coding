@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {lstatSync,mkdtempSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,lstatSync,mkdtempSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {relative,isAbsolute,sep,join,dirname} from 'node:path'
 import {inspectIndependent,runIndependentProbe,INSPECT_PARAMETERS,PROBE_PARAMETERS} from './advisor-investigation.js'
 
@@ -73,7 +73,7 @@ function appServer({binary,pipeDirectory},signal){
 }
 
 async function initialize(server){
-  await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.3'},capabilities:{experimentalApi:true}})
+  await server.call('initialize',{clientInfo:{name:'poteto_wish',version:'1.2.5'},capabilities:{experimentalApi:true}})
   server.send({method:'initialized',params:{}})
 }
 
@@ -151,7 +151,20 @@ async function* review({system,messages,signal},run){
     const launcher=await server.call('thread/start',{cwd:root,model,sandbox:'read-only',approvalPolicy:'never',ephemeral:false})
     const threadId=launcher.thread.id
     await server.call('thread/name/set',{threadId,name:'DSH desktop routing'})
+    let dispatched=false
     async function desktop(tool,args){
+      if(tool==='create_thread'||tool==='send_message_to_thread'){
+        signal.throwIfAborted()
+        if(run.current&&!run.current())throw Error('codex-review-goal-changed')
+        // Claim only the first paid send. Subsequent evidence stays in that thread.
+        if(!dispatched&&run.attemptPath){
+          mkdirSync(dirname(run.attemptPath),{recursive:true,mode:0o700})
+          try{
+            writeFileSync(run.attemptPath,JSON.stringify({at:Date.now(),requestSeq:run.requestSeq,threadId:args.threadId}),{flag:'wx',mode:0o600})
+          }catch(e){if(e.code==='EEXIST')throw Error('codex-review-already-dispatched');throw e}
+        }
+        dispatched=true
+      }
       const r=await server.call('mcpServer/tool/call',{server:'codex_app',tool,arguments:args,threadId})
       if(r.isError)throw Error('codex-desktop '+tool+': '+String(r.content?.[0]?.text).slice(0,240))
       return JSON.parse(r.content[0].text)

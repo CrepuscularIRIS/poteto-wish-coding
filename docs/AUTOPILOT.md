@@ -1,4 +1,4 @@
-# Poteto Wish Coding 1.1 · PTC
+# Poteto Wish Coding · PTC
 
 主会话沿用用户选定的模型。阶段名用于选择当前适用的提示。多项计划开始一个新事项、同一命令再次失败时，DS 异步检查一次。步数和时钟不触发咨询。
 
@@ -29,6 +29,12 @@
 4. 宿主通过 Computer Use 执行操作并保存前后两张 PNG（每张最多 512 KiB）。审查员对照界面变化，在验收项中引用成功的 `probe:` 回执。缺少操作、截图或证据关联时保持未完成。
 5. 已有实际操作证据但报告不完整时，同一版本允许一次显式证据复核。传入原 `recheckOf` 和 `subjectPaths`。后续代码修复需提供变更文件。Linux 隔离桌面结果仅覆盖本次验证的环境和交互。
 
+## 过程审查与结束条件
+
+主会话查看 PR 的实际差异，运行针对本次改动的测试，记录观察结果。提交日志、更新证据或处理返修时，复用已有证据，只验证变化。PTC 根据子代理名、任务说明和开头的角色指令识别常规复核，拦截 subagent、subagent_fork 和 send_message 中的审查委派。正常实现和资料查询保留。
+
+原生 Goal 暂停、清除、阻塞、完成或被替换时，插件通过父会话请求中断本段 Goal 创建、仍在运行的直属审查子代理。普通续轮不打断在途工作。若 Goal 已停，单独到达的审查中断通知不会唤醒主模型重派任务。历史记录保留。已交给外部 Desktop 执行的一轮可能自行结束，后续证据发送前会再核对当前目标。
+
 ## Codex Desktop 验收
 
 在 Linux 上打开 Codex Desktop，登录并添加工作目录所在项目。配置示例见 [profile](../examples/profile.patch.yml)。启用 `codexReview` 后，独立审查通过 Desktop 自带的 App Server 和 codex_app 工具创建当前项目下的 GPT-6.3 Astra Medium 会话。要求本机版本提供 list_projects、wait_threads 和 send_message_to_thread。按真实目录选最深的本地项目，找不到或连接失败时返回未完成。未配置时兼容原有 advisorModels.review。
@@ -46,3 +52,9 @@ PTC 主会话先完成工作并核对原始目标，读取 get_goal 返回的 go
 终审回执保存在 DSH_HOME/autopilot-reviews。再次提交关闭时复用仍有效的通过回执。发现问题由 Worker 返工，再次提交关闭后按宿主提示做定向复核。旧阶段回执不能关闭 Goal。
 
 交互验收使用 uiAction 或 uiActions（同一实例 1–4 步），要求控件响应、画面变化、Desktop 查看完整截图并在判据中引用探针。可用 codexReview.launchHints 按 root 绝对路径和 surface 精确匹配 instructions，提供启动示例，不限定验收范围。不要写入账号、密钥或个人数据。
+
+### 避免重复调用
+
+同一 PTC 会话、同一 Goal ID、版本及目标内容下，首次发送和定向复核各有一次额度。Astra 可以在同一验收会话内分批索取证据。复核必须引用当前回执、提供变化的文件，或满足已有的交互证据补核条件。切换验收界面、重复请求关闭、重载插件均不重置额度。
+
+在发出首条任务前，插件以独占方式在 autopilot-reviews 写入 .attempt 记录。断线或丢失回执时先在 Desktop 核对会话，缺证据不能判通过。如确需重新发送，用户在同一会话单独输入「重试 Codex 验收」。仍须由主会话按正常关闭流程发起请求，每条明确授权只允许再试一次。

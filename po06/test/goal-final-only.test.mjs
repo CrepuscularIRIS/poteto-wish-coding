@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {runIndependentProbe} from '../lib/advisor-investigation.js'
@@ -17,7 +18,12 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
  const cleanup=[],defs=new Map(),guards=[],listeners=[]
  const effect=fn=>{const off=fn();if(typeof off==='function')cleanup.push(off)}
  const tools={schemas:()=>[...defs.values()],register:t=>{defs.set(t.name,t);return ()=>{}},guard:fn=>{guards.push(fn);return ()=>{}}}
- const ctx={effect,get:k=>k==='tools'?tools:null,inject(names,cb){
+ const agents=new Map(),stopped=[],hooks=[]
+ const ctx={effect,get:k=>k==='tools'?tools:k==='agents'?agents:null,on(name,fn){
+   if(name==='session/event')hooks.push(fn)
+   return ()=>{}
+ },inject(names,cb){
+   if(names[0]==='subagents')cb({effect,subagents:{interrupt:(id,auth)=>stopped.push([id,auth.kind,auth.agent])}})
    if(names.includes('tools')&&names.includes('llm'))cb({effect,tools,llm:{},on:(name,fn)=>{listeners.push(name);return ()=>{}}})
  }}
  try{
@@ -37,6 +43,24 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   assert.ok(!listeners.includes('session/event'))
   await denied()
   add('goal/change',{goal})
+  agents.set(session.id,exec.agent)
+  const tool=(name,args)=>guards[0]({...exec,name,arguments:args})
+  for(const name of ['subagent','subagent_fork']){
+    for(const args of [{name:'review-r49a'},{description:'只读复核 PR #72'},{prompt:'你是独立审查者，只找真问题'},{description:'Review PR #82'}])
+      assert.match(tool(name,args),/locally/)
+    for(const args of [{name:'manager-r46d',description:'阶段报告与交接文件'},{description:'实现代码审查页面'},{description:'Fix preview rendering'},{name:'lookup',prompt:'Inspect the API definition.'}])
+      assert.equal(tool(name,args),undefined)
+  }
+  for(const name of ['review-r48a','implement','review-idle']){
+    agents.set(name+'-id',{status:name==='review-idle'?'idle':'running'})
+    add('subagent/catalog',{name,childId:name+'-id'})
+  }
+  for(const agent of ['review-r48a','review-r48a-id'])assert.match(tool('send_message',{agent,message:'再确认一轮'}),/locally/)
+  assert.equal(tool('send_message',{agent:'implement',message:'add tests'}),undefined)
+  assert.equal(tool('interrupt_agent',{agent:'review-r48a'}),undefined)
+  session.header.agentPreset='standard'
+  assert.equal(tool('subagent',{name:'review-r49a'}),undefined)
+  session.header.agentPreset='ptc'
   add('tool/ptc-dispatch',{name:'read_image',arguments:{path:'app.png'}})
   add('todo/write',{todos:[{status:'completed',content:'完成页面'}]})
   add('subagent/catalog',{name:'review-r48'})
@@ -58,12 +82,59 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   const result=await consult()
   assert.match(result.reason,/codex-review-absolute-binary-required/,JSON.stringify(result).slice(0,300))
   await denied()
+  const dir=join(home,'autopilot-reviews')
+  mkdirSync(dir,{recursive:true})
+  const key=createHash('sha256').update(JSON.stringify([session.id,'goal',goal.id,goal.revision,goal.objective])).digest('hex').slice(0,32)
+  const path=join(dir,key+'.json')
+  writeFileSync(path+'.attempt',JSON.stringify({requestSeq:1}))
+  assert.match(close(),/already dispatched/)
+  await denied()
+  add('user/message',{source:{kind:'goal'},content:'重试 Codex 验收'})
+  assert.match(close(),/already dispatched/)
+  add('user/message',{source:{kind:'user'},content:'重试 Codex 验收'})
   assert.match(close(),/consult_task/)
-  add('goal/change',{goal:{...goal,phase:'paused'}})
+  writeFileSync(path+'.attempt-'+events.length,'{}')
+  assert.match(close(),/already dispatched/)
+  writeFileSync(path,JSON.stringify({goalRevision:1,acceptanceSurface:'browser',id:'prior',codexThreadId:'thread',reviewStatus:'incomplete',pending:['test'],sources:[]}))
+  assert.match(close(),/unresolved/)
+  assert.equal((await consult()).reason,'final-review-already-attempted')
+  writeFileSync(join(home,'new.txt'),'fix')
+  writeFileSync(path+'.recheck.attempt',JSON.stringify({requestSeq:events.length}))
+  assert.match(close(),/already dispatched/)
+  await denied()
+  add('user/message',{source:{kind:'user'},content:'重试 Codex 验收'})
+  assert.match(close(),/unresolved/)
+  writeFileSync(path+'.recheck.attempt-'+events.length,'{}')
+  assert.equal((await consult({advisorRoute:'review',scope:'general',recheckOf:'prior',subjectPaths:['new.txt']})).reason,'codex-review-already-dispatched')
+  writeFileSync(path,JSON.stringify({goalRevision:1,acceptanceSurface:'browser',id:'ok',codexThreadId:'thread',reviewStatus:'no-findings',pending:[],sources:[],uiEvidence:[{surface:'browser',action:'click',before:'a',after:'b'}]}))
+  assert.equal(close(),undefined)
+  await denied()
+  add('goal/change',{operation:'pause',goal:{...goal,phase:'paused'}})
+  for(const hook of hooks)hook(session,events.at(-1))
+  assert.deepEqual(stopped,[['review-r48a-id','ancestor',exec.agent]])
+  add('goal/change',{operation:'clear',cleared:true})
+  for(const hook of hooks)hook(session,events.at(-1))
+  assert.equal(stopped.length,1)
   await denied()
  }finally{
   for(const off of cleanup.reverse())off()
   if(old===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=old
   rmSync(home,{recursive:true,force:true})
  }
+})
+
+test('a cancelled reviewer alone cannot restart a cleared Goal or suppress real input',async()=>{
+ const {stoppedReviewWake,reviewAssignment}=await import('../lib/autopilot.js')
+ const row={childId:'review-id',name:'review-r49b',label:'确认审查 PR #83 第二个提交'}
+ assert.ok(reviewAssignment({label:row.label}))
+ const change={type:'goal/change',data:{operation:'clear'}}
+ const session={snapshotEvents:()=>[{type:'subagent/catalog',data:row},change]}
+ const notice={source:{kind:'subagent-settled',stopReason:'aborted',senderSessionId:row.childId}}
+ assert.ok(stoppedReviewWake(session,1,[notice]))
+ assert.ok(!stoppedReviewWake(session,1,[notice,{source:{kind:'user'}}]))
+ assert.ok(!stoppedReviewWake(session,2,[notice]))
+ assert.ok(!stoppedReviewWake(session,1,[{source:{...notice.source,stopReason:'completed'}}]))
+ assert.ok(!stoppedReviewWake(session,1,[{source:{...notice.source,senderSessionId:'other'}}]))
+ change.data.goal={phase:'active'}
+ assert.ok(!stoppedReviewWake(session,1,[notice]))
 })

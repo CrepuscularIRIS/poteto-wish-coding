@@ -1,18 +1,19 @@
 // PTC routing rules. English excerpts and adaptations are attributed in docs/AUTOPILOT.md.
 export const WORKFLOW = [
   '[Poteto Wish Coding · PTC]',
-  'Spec: preserve the original wish. Use the Wish evidence already supplied. Ask one question at a time only for a consequential preference, business exception or permission that evidence cannot settle.',
-  'Plan: read known files yourself. If a missing fact changes the plan, use autopilot_signal(lookup) with the question and the decision it unlocks. Continue independent work while it runs. Prototype comparable options when observation can decide.',
-  'Build: keep one owner per state; migrate in independently testable slices. For performance measure a baseline; for repeated faults encode the invariant. Reproduce the bug before touching the code. Prove each check fails on a real past mistake.',
-  'Choose the next action from what happened and what you can verify. A phase name alone does not call an advisor.',
-  'On performance work, measure the baseline and remove redundant work. On cleanup, remove duplication under behavioral tests. On stateful code, probe invariants with counterexamples. On migration, preserve observed behavior and consult the original rationale before changing it.',
-  'When resuming, summarize changes and pending decisions. When automating a human process, restate the desired outcome, existing workflow and exceptions. Cut steps that do not serve the goal. Explain decisions plainly; keep only comments that explain a non-obvious constraint.',
-  'After two failed attempts at the same check, name the shared premise and test it before another fix. Use diagnose only for an unresolved local cause. Use recover only when the experiment contradicts a native Goal assumption. The sidecar checks newly active work in a multi-item plan and a repeated failed command. Continue working while it runs.',
-  'Goal: the Goal advisor supplies acceptance criteria for multi-phase or architectural work. The Worker owns the plan and any user clarification.',
-  'Finish: inspect real behavior and report evidence in plain language. For an existing render needing polish use consult_task(entry="improve",advisorRoute="polish",images=[...]) with a current preview. Apply changes and compare the same view.',
-  'For each PR, check the diff and run the smallest relevant test locally. Record what changed and what you observed. Do not spawn, fork or wake a reviewer for a commit, PR, milestone or evidence update. A review record can be your own verified result.',
-  'The Worker verifies ordinary work, every milestone and every continuation round locally. Never request Codex for a TODO, handoff, stage or round. Only when the entire original Goal is delivered, call update_goal(action="complete") with the exact goal_id and revision from get_goal. If the host requests final acceptance, call consult_task(advisorRoute="review",scope="general",question="Check each original Goal criterion against actual deliverables") with evidence and runnable entry points. Use acceptanceSurface=browser or desktop for UI. Resolve findings, then retry completion. Use recheckOf and changed subjectPaths only when requested.',
+  'Use the original wish and existing evidence. Ask only for a consequential preference or permission. Use autopilot_signal(lookup) only if a missing fact changes a decision.',
+  'Work directly. Batch related reads in PTC. Group similar tasks per helper (lowercase names with digits or hyphens). Respect free slots. While helpers work, implement or verify locally. Wait only on a blocking dependency, never poll an advisor.',
+  'Reproduce before fixing. After two failures test the shared premise. Use diagnose for unresolved causes, recover only with new evidence overturning the Goal plan. Keep useful work.',
+  'For hard visual code or a 3D blockout, use consult_task(entry="improve",advisorRoute="polish") once with a current preview and relevant snippet (web_3d for shape, visual for rendering/UI). Compare the same view after the fix.',
+  'Test locally and report observations plainly. Never dispatch a reviewer per step, PR or round. Only after delivering the entire Goal call update_goal(action="complete") with current goal_id and revision. Follow the host’s single acceptance request. Fix locally, never auto-resend.',
 ].join('\n')
+
+export function supervisorRoute(models,role,reason,primary){
+  const slot=role==='flash'?models.advisor:reason==='recover'?models.recover??models.investigate:models.investigate
+  if(!slot?.model||!slot.provider)return null
+  if(role==='kimi'&&primary?.model===slot.model&&primary.provider===slot.provider)return null
+  return {provider:slot.provider,model:slot.model,...(slot.reasoningEffort?{reasoningEffort:slot.reasoningEffort}:{})}
+}
 
 export const WISH_RULE = 'If the outcome is ambiguous, restate it separately from the original request. When a professional would add something material, identify the missing decision and a primary source that could settle it. A simple request needs no extra question.'
 export const EVENT_PROMPTS = {
@@ -20,8 +21,8 @@ export const EVENT_PROMPTS = {
   'repeat-check': 'The same command failed twice. Use the recorded observation to propose one small test that distinguishes causes. Do not speculate about source you did not read.',
   lookup: 'Find the fact that changes this decision. Read an actual source. Give the location, what it establishes and any remaining uncertainty.',
   diagnose: 'Compare the two failed attempts at the same check. Suggest one small test whose result would distinguish the two explanations.',
-  'goal-contract': 'For each requested outcome, say what to check, what result would count, and when to stop. Preserve the requested scope. Put the short contract in one [do] (Goal acceptance) block.',
-  recover: 'The experiment challenges a Goal assumption. Identify the earliest invalid step, evidence to preserve, and the smallest recovery experiment. Include a stop condition.',
+  'goal-contract': 'Find the earliest irreversible dependency and next verifiable milestone. State a user-visible test, what would invalidate the plan and when to stop. Preserve the original outcome. Skip implementation details. Put the short contract in one [do] (Goal acceptance) block.',
+  recover: 'Review the failed check and new experiment against the Goal. Identify the contradicted assumption, last verified milestone and work to keep. For hard code suggest the smallest testable change at the implicated boundary. Give a stop condition. Do not invent unseen code.',
 }
 
 export const SIGNAL_PARAMETERS = {
@@ -74,7 +75,9 @@ export function signalRequest(args,events,goal,failed) {
 // Match an explicit interaction or acceptance requirement in the Goal, not a project name.
 export function goalAcceptanceSurface(objective){
   const text=String(objective||'').split(/[，,；;。\n]/).filter(part=>!/(?:不(?:做|需|用|要求|涉及)|无需|跳过|免做|without|do not|skip|no need for).{0,15}(?:界面|桌面|浏览器|网页|点击|验收|browser|desktop|click|ui)/i.test(part)).join(' ')
-  if(!/(?:computer[ -]use|browser[ -]use|点击|点按|交互|按钮|首屏|首启|网页布局|页面布局|UI design|button|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器|网页)验收|验收(?:网页|桌面|浏览器)|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null
+  if(/(?:网页游戏|浏览器游戏|网页应用|可玩网页|web game|browser game|playable demo|网页版|web 端|网站|网页端)/i.test(text)&&/可玩|试玩|开发|实现|交付|验收|操作|做一|发布|play|build|implement|test/i.test(text))return 'browser'
+  if(/(?:桌面应用|桌面游戏|原生应用|desktop app|desktop game)/i.test(text)&&/可玩|试玩|开发|实现|交付|验收|操作|做一|发布|play|build|implement|test/i.test(text))return 'desktop'
+  if(!/(?:试玩|可玩|玩家视角|用户视角|playtest|computer[ -]use|browser[ -]use|点击|点按|交互|按钮|首屏|首启|网页布局|页面布局|UI design|button|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器|网页)验收|验收(?:网页|桌面|浏览器)|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null
   if(/browser|web\s*(?:app|page)|网页|浏览器/i.test(text))return 'browser'
   if(/desktop|electron|appimage|桌面|windows|首启窗口/i.test(text))return 'desktop'
   return null

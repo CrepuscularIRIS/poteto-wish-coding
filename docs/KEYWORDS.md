@@ -11,7 +11,7 @@ The signal is an observable condition. The keyword names the next action. The Wo
 | Diagnose | Two attempts at the same check failed and the shared premise remains unresolved | The background advisor proposes an experiment that can distinguish the causes. |
 | Goal contract / Recover | A complex native Goal is created, materially revised or grows to four plan items. Recovery additionally needs a later observation and its consequence for the Goal. | The Goal advisor supplies acceptance criteria or identifies the earliest step to revisit. |
 | Polish | An existing visual artifact has a current screenshot or software preview and needs finishing | The visual advisor recommends one change to compare in the same view. The Worker implements it. |
-| Review / Recheck | The primary PTC session requests completion of the entire native Goal and the host asks for review | The reviewer inspects the evidence. Comprehensive checks include an executable probe. A targeted recheck uses the earlier receipt and changed paths. |
+| Desktop acceptance | Only the primary PTC session requests completion of the entire Goal | One user-level request per Goal. Desktop uses its own tools. Missing interaction evidence stays unverified. |
 
 A newly active item in a multi-item plan or a repeated failed command starts one asynchronous advisor check. Rewriting an unchanged list, tool counts and elapsed time do not trigger it. A native Goal needs its independent review receipt before the Worker can close it. Role names identify configurable slots. The prompt revision is `poteto-wish-2`; existing clients retain the v3 Wish JSON contract and the `autopilot_signal` and `consult_task` tool names.
 

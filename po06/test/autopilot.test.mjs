@@ -80,3 +80,13 @@ test('release binaries are fingerprinted without widening the normal material li
   assert.equal(artifactHash(root,'../private'),null)
  }finally{rmSync(root,{recursive:true,force:true})}
 })
+
+test('player experience is distinct from research about game code',async()=>{
+ const {goalAcceptanceSurface}=await import('../lib/autopilot.js')
+ assert.equal(goalAcceptanceSurface('实现一款可玩的网页游戏'),'browser')
+ assert.equal(goalAcceptanceSurface('验收 Windows 桌面游戏的存档流程'),'desktop')
+ assert.equal(goalAcceptanceSurface('逐仓做代码级事件拆解，记录 tick 与玩家交互钩子，输出 Markdown 研究报告'),null)
+ assert.equal(goalAcceptanceSurface('只做算法，不做桌面验收'),null)
+ assert.match(WORKFLOW,/3D blockout/)
+ assert.doesNotMatch(WORKFLOW,/recheckOf/)
+})

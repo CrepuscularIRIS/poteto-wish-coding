@@ -113,7 +113,8 @@ export const ADVISOR_PARAMETERS = {
   required: ['question'],
   properties: {
     entry: { type: 'string', enum: ADVISOR_ENTRIES, description: '可选，默认 understand（Plan 前意图对齐与细化）；improve=质量校准；rework=连续失败诊断；verify=仅最终独立代码审查；普通核验主会话直接做。' },
-    recheckOf:{type:'string',description:'Receipt ID for a targeted recheck after a fix. Pass changed inspected files, or new evidence for an open item, in subjectPaths.'},
+    recheckOf:{type:'string',description:'Only for legacy DSH subagent review, never resend to Desktop. Pass changed inspected files, or new evidence for an open item, in subjectPaths.'},
+    entryPoint:{type:'string',maxLength:500,description:'A single local launch path, URL or user entry location. No scripts, protocols or evidence dumps.'},
     acceptanceSurface:{type:'string',enum:['code','browser','desktop'],description:'For independent UI acceptance choose the actual user surface.'},
     taskType: { type: 'string', enum: ['general','web_3d','visual','multimodal','long_horizon'], description: '整个长程 Goal 的规划选 long_horizon（Advisor）；旧整体终验 entry=verify 兼容一次 Reviewer 终审，不用于中途检查。旧 web_3d/visual/multimodal 兼容普通任务，实际图证交 Worker。其余省略/general（Advisor）。' },
     advisorRoute: { type: 'string', enum: ['default', 'architecture', 'review','investigate','polish'], description: '已有网页、Blender 或渲染成品需改善观感，用 polish + entry=improve，通过 images 附 runtime-capture 或 software-preview。通常省略；旧 architecture 兼容为默认 Advisor，按 taskType 路由。review + scope=general 只在整个 Goal 提交 update_goal(complete) 被要求终审后使用。独立运行验证程序，核对原始要求和交付物，不修复。investigate 仅复杂故障/根因不明/恢复路线难选时调用 Goal Advisor 独立调查（entry=rework 或 understand）。阶段和 Goal 实证由 Worker 主会话核对，不额外调用。' },
@@ -617,6 +618,18 @@ export function createAdvisor({ resolveRuntime, log = () => {}, progress = null,
         if (goalConsult || runtime.independentRun) goalContext = nativeGoalContext(events)
         if(runtime.independentRun){runtime.independentRun.onActivity=beatStall;runtime.independentRun.onEvent=event=>{beatStall();ui('event',event)}}
         if (goalReview && !goalContext) return { ok:false, reason:'active-native-goal-required' }
+        if(runtime.desktopAcceptance){
+          // Desktop owns the tools and report. No DSH context snapshot, prompts or evidence relay.
+          const paths=[...new Set([...(args.subjectPaths||[]),...(args.artifacts||[]),...(args.files||[]).map(f=>f.path)])]
+          if(!paths.length)return {ok:false,reason:'desktop-deliverable-path-required',note:'Provide subjectPaths with at least one actual project file.'}
+          const captured=captureReviewSubjects(paths,{root:runtime.cwd,enabled:runtime.readTools,large:true})
+          if(!captured.ok)return {ok:false,reason:captured.reason}
+          declaredSubjects=captured.subjects
+          ui('patch',{stage:'thinking'})
+          beatStall()
+          const result=await runtime.desktopAcceptance(runtime.independentRun,{signal:controller.signal,subjects:declaredSubjects})
+          return {...result,subjects:declaredSubjects,mode:args.mode,model:selectedModel,reasoningEffort:runtime.cfg.reasoningEffort,ms:Date.now()-started}
+        }
         const baseSnapshot=advisorSnapshot(events,args.mode,{deferSelection:policy.scope!=='general' || !!stageSpec || runtime.finalReview === true || goalConsult || runtime.investigation === true,taskContext:currentTask})
         let snapshot=scopedSnapshot(baseSnapshot,args,policy)
         if((stageSpec || runtime.finalReview || goalConsult || runtime.investigation) && baseSnapshot.ok) {
@@ -1078,6 +1091,7 @@ export function acceptanceBanner(value) {
   if (v.goalAssessment) return v.goalAssessment.ready ? '【Goal 完成度建议】当前目标证据支持收尾；由 Worker 核实并使用原生 Goal 工具。' : '【Goal 完成度建议】仍有缺口或顾问未完成；核实证据，不把建议当作原生 Goal 状态。'
   if (['local-verification-only','local-visual-analysis-only'].includes(v.reason)) return '【主会话核验】直接读取实际证据执行，不再调用顾问。本返回不代表验收通过。'
   if (v.reason === 'final-review-already-attempted') return '【全局代码审查已调用】沿用该任务的审查记录，后续修复由 Worker 自测。'
+  if(v.independentInspection?.codexThreadId)return '【Codex Desktop · 用户验收】'+({incomplete:'未验证完整，报告缺口，不自动重派。',findings:'有问题，主会话修复并自测。','no-findings':'当前交付物已完成独立检查。'}[v.reviewStatus]||'')
   if(v.reviewStatus)return (v.reviewDepth==='full'?'【Full Goal Review】':'【Review Lite】')+(v.reviewStatus==='no-findings'?' 已检查范围内无实质问题。不是完成验收；Worker 依据实际测试判断。':v.reviewStatus==='findings'?' 发现问题。Worker 核实发现，必要时修复重测，不重复派审。':' 审查未完成。保留发现与限制，Worker 本地核实；不自动重派。')
   if (v.finalReview) {
     if (v.reviewPassed) return ''

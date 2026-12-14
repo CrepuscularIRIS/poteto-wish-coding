@@ -4,7 +4,7 @@ import {createServer} from 'node:net'
 import {chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {matchingProject,streamCodexReview} from '../lib/codex-review.js'
+import {matchingProject,desktopAcceptance,desktopVerdict} from '../lib/codex-review.js'
 
 test('local Desktop grouping selects the closest actual ancestor, never a sibling',()=>{
  const root=mkdtempSync(join(tmpdir(),'projects-'))
@@ -19,7 +19,7 @@ test('local Desktop grouping selects the closest actual ancestor, never a siblin
  }finally{rmSync(root,{recursive:true,force:true})}
 })
 
-test('Desktop uses one real project thread for request and receipt, rejects mismatched model',async()=>{
+test('one Desktop handoff uses plain language, no follow-ups and checks project, model and approval',async()=>{
  const root=mkdtempSync(join(tmpdir(),'desktop-'))
  const socket=createServer(),address=join(root,'desktop.sock')
  try{
@@ -29,7 +29,7 @@ test('Desktop uses one real project thread for request and receipt, rejects mism
   const binary=join(root,'fixture.cjs')
   writeFileSync(binary,`#!/usr/bin/env node
 const assert=require('node:assert/strict')
-let round=0,model,turns=[]
+let sends=0,model,turns=[]
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
  const {id,method,params:p}=JSON.parse(line)
  if(!id)return
@@ -53,36 +53,38 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   const args=p.arguments
   let value
   if(p.tool==='list_projects')value={projects:[{projectKind:'local',projectId:'A',hostId:'local',rootPaths:[__dirname]}]}
-  if(p.tool==='create_thread'){
-   assert.equal(args.target.projectId,'A');assert.equal(args.thinking,'medium');assert.match(args.prompt,/test goal/)
+  if(['create_thread','send_message_to_thread'].includes(p.tool)){
+   assert.equal(++sends,1)
+   assert.equal(args.thinking,'medium');assert.match(args.prompt,/test goal/)
+   assert.match(args.prompt,/main.js/);assert.match(args.prompt,/玩家/);assert.match(args.prompt,/^Review our process against my original goal,/);assert.ok(args.prompt.length<550)
+   assert.doesNotMatch(args.prompt,/review_probe|review_inspect|requests|JSON|should not leak|sha256/i)
+   if(p.tool==='create_thread')assert.equal(args.target.projectId,'A')
+   else assert.equal(args.threadId,'visible')
    value={threadId:'visible',hostId:'local'}
   }
-  if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:String(round)}}
+  if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:'one'}}
   if(p.tool==='move_thread_to_project'){
    assert.equal(turns.length,1);assert.equal(args.projectId,'A');assert.equal(args.threadId,'visible')
    value={threadId:'visible'}
-  }
-  if(p.tool==='send_message_to_thread'&&args.prompt.includes('test goal')){
-    assert.equal(args.threadId,'visible');assert.equal(args.thinking,'medium')
-    value={threadId:'visible'}
-  }else if(p.tool==='send_message_to_thread'){
-   assert.equal(args.threadId,'visible');assert.match(args.prompt,/read:main.js/);assert.match(args.prompt,/let count/)
-   round++;value={}
   }
   result={content:[{text:JSON.stringify(value)}]}
  }
  if(method==='thread/read'){
   assert.equal(p.threadId,'visible')
-  turns.push({id:String(round),status:'completed',items:[{type:'agentMessage',text:round?'done':JSON.stringify({requests:[{tool:'review_inspect',operation:'read',path:'main.js'}]})}]})
-  result={thread:{cwd:__dirname,model:'gpt-6.3-astra',reasoningEffort:'medium',turns}}
+  turns.push({id:'one',status:'completed',items:[
+    {id:'cmd',type:'commandExecution',status:'completed',exitCode:0,command:'node main.js',aggregatedOutput:'ok'},
+    {type:'agentMessage',text:model==='old'?'{"requests":[]}':'通过：从用户入口运行，实际结果与目标一致。'}]})
+  result={thread:{cwd:__dirname,model:model==='old'?model:'gpt-6.3-astra',reasoningEffort:'medium',turns}}
  }
  console.log(JSON.stringify({id,result}))
 })`,{mode:0o700})
-  const run={root,enabled:true,depth:'lite',title:'sample',cfg:{binary,pipeDirectory:root,model:'gpt-6.3-astra',reasoningEffort:'medium'},trace:[]}
-  const review=()=>Array.fromAsync(streamCodexReview({system:'test goal',messages:[],signal:AbortSignal.timeout(8000)},run))
-  assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
+  const run={root,title:'test goal',surface:'code',cfg:{binary,pipeDirectory:root,model:'gpt-6.3-astra',reasoningEffort:'medium'}}
+  const review=()=>desktopAcceptance(run,{subjects:[{path:'main.js',sha256:'should not leak'}],signal:AbortSignal.timeout(8000)})
+  assert.equal((await review()).reviewStatus,'no-findings')
   assert.equal(run.codexThreadId,'visible')
-  assert.equal(run.trace[0].evidence.path,'main.js')
+  run.cfg.model='old'
+  assert.equal((await review()).reviewStatus,'incomplete')
+  run.cfg.model='gpt-6.3-astra'
   run.current=()=>false
   await assert.rejects(review(),/codex-review-goal-changed/)
   run.current=()=>true
@@ -93,7 +95,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   run.cfg.approvalMode='unknown'
   await assert.rejects(review(),/unsupported-approval-mode/)
   run.cfg.approvalMode='approve-for-me'
-  assert.deepEqual(await review(),[{type:'text-delta',text:'done'}])
+  assert.equal((await review()).reviewStatus,'no-findings')
   assert.equal(run.approvalsReviewer,'auto_review')
   run.cfg.model='blocked'
   await assert.rejects(review(),/approval-settings-mismatch/)
@@ -121,4 +123,29 @@ test('only the current hash-addressed attachment can supply a screenshot path',a
   assert.equal(localEvidencePath(home,attachment),null)
   assert.equal(localEvidencePath(home,{attachmentId:'sha256:../../private'}),null)
  }finally{rmSync(home,{recursive:true,force:true})}
+})
+
+test('native UI acceptance binds different observed frames around a real successful action on the requested surface',()=>{
+ const shot=(id,code,data)=>({id,type:'mcpToolCall',server:'cua_repl',tool:'js',status:'completed',arguments:{code},result:{content:data?[{type:'text',text:JSON.stringify({content:[{type:'image',data}]})}]:[]}})
+ const before=shot('1','await tab.getScreenshot()','YmVmb3Jl')
+ const click=shot('2','await tab.playwright.getByRole("button").click()')
+ const after=shot('3','await tab.getScreenshot()','YWZ0ZXI=')
+ const browser=shot('0','let tab = await cua.createBrowserTab("iab",url,{visible:true})')
+ const check=(items,surface='browser',text='通过：点击开始后进入第一关。')=>desktopVerdict({items,id:'t'},surface,text)
+ for(const items of [[browser,before,after],[browser,before,click,before],[browser,click,before,after],
+    [browser,before,{...click,status:'failed'},after],[browser,before,{...click,result:{content:[{type:'text',text:'Error: click failed'}]}},after],
+    [{type:'commandExecution',exitCode:0,status:'completed'}],[browser,before,shot('9','await tab.getAXState()'),after]]){
+   assert.equal(check(items).reviewStatus,'incomplete')
+ }
+ const flow=[browser,before,click,after]
+ assert.equal(check(flow,'desktop').reviewStatus,'incomplete')
+ assert.equal(check(flow).reviewStatus,'no-findings')
+ assert.equal(check(flow).uiEvidence[0].action,'2')
+ const truncated=(frame,ch)=>({...frame,result:{content:[{type:'text',text:'{"content":[{"type":"image","data":"'+ch.repeat(33000)+'…123456 chars truncated…preview"}'}]}})
+ assert.equal(check([browser,truncated(before,'a'),click,truncated(after,'b')]).reviewStatus,'no-findings')
+ assert.equal(check([browser,truncated(before,'a'),click,truncated(after,'a')]).reviewStatus,'incomplete')
+ assert.equal(check(flow,'browser','需修复：点击后没有进度').reviewStatus,'findings')
+ assert.equal(check(flow,'browser','没有正式结论').reviewStatus,'incomplete')
+ assert.equal(check(flow,'browser','未验证：工具不可用').reviewStatus,'incomplete')
+ assert.equal(check([],'code').reviewStatus,'incomplete')
 })

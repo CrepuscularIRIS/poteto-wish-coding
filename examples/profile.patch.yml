@@ -13,6 +13,8 @@
         provider: litellm
         model: deepseek-v4.1-flash
         reasoningEffort: high
+      # Optional. Omit to reuse investigate for recovery.
+      recover: { provider: litellm, model: MiniMax-M4 }
       worker:
         provider: litellm
         model: 'glm-5.4[1m]'
@@ -37,5 +39,5 @@
     # Optional: only enable the narrow recovery adapter for a model with this known behavior.
     # workerRecovery: {provider: litellm, model: "glm-5.4[1m]"}
 
-    # Optional Linux UI acceptance. Pin a trusted executable and its release SHA256.
+    # Optional Linux UI acceptance for DSH only when codexReview is absent. Pin a trusted executable and its release SHA256.
     # acceptanceUI: {binary: /absolute/path/to/computer-use-linux, sha256: "<64 hex digits>"}

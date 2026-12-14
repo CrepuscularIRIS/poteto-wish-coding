@@ -505,3 +505,24 @@ test('simple Goal stays local until its plan expands, then obtains one contract'
  for(let n=0;n<2;n++){f.emit('todo/write',{todos});f.step();await f.flush()}
  assert.equal(f.calls.filter(c=>c.reason==='goal-contract').length,1)
 })
+
+test('a separate recovery model sees the experiment once even when the question changes',async()=>{
+ const {supervisorRoute}=await import('../lib/autopilot.js')
+ const investigate=fixtureRoute(null,'kimi'),recover={provider:'litellm',model:'MiniMax-M4'},advisor=fixtureRoute(null,'flash')
+ const models={investigate,recover,advisor}
+ assert.equal(supervisorRoute(models,'kimi','goal-contract',investigate),null)
+ assert.deepEqual(supervisorRoute(models,'kimi','goal-contract'),investigate)
+ assert.deepEqual(supervisorRoute({investigate},'kimi','recover'),investigate)
+ assert.deepEqual(supervisorRoute(models,'flash','milestone'),advisor)
+ const f=fixture({strictEvents:true,routeFor:(_,role,reason)=>supervisorRoute(models,role,reason,investigate)});f.user('repair');f.goal()
+ for(const isError of [true,true,false])f.emit('tool/ptc-dispatch',{name:'bash',arguments:{command:'check_demo'},isError,content:[{type:'text',text:isError?'failed':'transaction rollback reproduced'}]})
+ const args={kind:'recover',check:'check_demo',failures:[3,4],experiment:5,premise:'transaction commits',consequence:'rollback invalidates plan',question:'Which milestone?',decision:'Select rollback point'}
+ assert.equal(f.supervisor.request(f.session,args).status,'queued')
+ await f.flush()
+ assert.equal(f.supervisor.request(f.session,{...args,question:'Which recovery?'}).reused,true)
+ assert.equal(f.calls.length,1)
+ assert.equal(f.calls[0].role,'kimi')
+ assert.equal(f.calls[0].model,recover.model)
+ assert.equal(f.calls[0].payload.trigger.observation,'transaction rollback reproduced')
+ assert.match(f.calls[0].system,/last verified milestone/)
+})

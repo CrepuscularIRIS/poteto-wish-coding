@@ -26,6 +26,7 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
+import { installWishPTC, isWish, isWishChild } from './wish-ptc.js'
 import { WORKFLOW, supervisorRoute, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface, reviewDelegation, closingReviewers, stoppedReviewWake } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
 import { createProposalStore, createLensRegistry, canQueueProposal } from './proposals.js'
@@ -1413,6 +1414,7 @@ async function runInterceptInput(ctx, payload) {
   const agent = adapter.agentFor(sid)
   const session = agent && (agent.session || agent.getSession?.())
   if (!session) return { ok: false, reason: 'session-not-found' }
+  if(isWish(session,adapter.presetOf(sid))||isWishChild(session))return {ok:true,status:'direct',runId:payload.messageId}
   const messageId = String(payload.messageId || 'po06-intercept-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2))
   const existing = adapter.optimizationRuns.get(sid)
   if (existing?.runId === messageId) return existing.result || { ok: false, runId: messageId, reason: existing.status === 'running' ? 'already-running' : 'aborted' }
@@ -2076,7 +2078,7 @@ class DshAdapter {
                 const agent = assemblyCtx && assemblyCtx.agent
                 const session = agent && (agent.session || (typeof agent.getSession === 'function' ? agent.getSession() : null))
                 const sid = session?.id !== undefined ? String(session.id) : agent && agent.id !== undefined ? String(agent.id) : ''
-                if (!sid || this.optimizationRuns.bypass(sid)) return ''
+                if (!sid || this.optimizationRuns.bypass(sid) || isWish(session,adapter.presetOf(sid)) || isWishChild(session)) return ''
                 // ── 启用闸门（A10/A12）──────────────────────────────
                 // 灰度 + 设置 + 双重拦截守卫**在这里**生效，而不是只在自检里生效。
                 // 未判定时 statusFor 返回 PENDING（=不启用）⇒ 贡献空字符串 ⇒ 等同于没拦截。
@@ -2246,6 +2248,7 @@ export function apply(ctx, config) {
   } catch { /* optional on headless hosts */ }
   pluginConfig = config && typeof config === 'object' ? config : {}
   ctx.effect(() => () => adapter.capability.dispose(), 'dsh-arbiter: capability lifecycle')
+  const wish=installWishPTC(ctx,{config:pluginConfig.wishPTC||{},home:DSH_HOME,preset:sid=>adapter.presetOf(sid),remember:(sid,value)=>adapter.notePreset(sid,value)})
   const advisorProgress = createAdvisorProgress({ home: DSH_HOME })
   let metaSupervisor=null,proposalDecision=null
   const proposalStore=createProposalStore({path:join(DSH_HOME,'po06-proposals.jsonl')})
@@ -2551,7 +2554,7 @@ let syncAdvisorToolsRef=null
           if(codex){
             const permit=closing.get(sid)
             closing.delete(sid)
-            if(!goal||pluginConfig.metaSupervisor!==true||(adapter.presetOf(sid)||session.header?.agentPreset)!=='ptc'||
+            if(!goal||pluginConfig.metaSupervisor!==true||(!wish.enabled(session)&&(adapter.presetOf(sid)||session.header?.agentPreset)!=='ptc')||
                permit!==closeScope(session,goal,events)){
               return {ok:false,reason:'codex-final-close-required',note:'Worker handles all intermediate checks. Only a complete attempt for the entire active PTC Goal can request independent acceptance. Do not close a Goal to review a stage.'}
             }
@@ -2589,7 +2592,7 @@ let syncAdvisorToolsRef=null
             independentRun.attemptPath=attempt.path
             independentRun.current=()=>{
               const current=nativeGoalContext(session.snapshotEvents())
-              return !!current&&reviewKey(sid,current)===key&&activePTC(session)
+              return !!current&&reviewKey(sid,current)===key&&(activePTC(session)||wish.enabled(session))
             }
           }
           return { ...runtime, finalReview, liteReview, fullGoalReview, investigation, independentRun, useReadLoop: false,
@@ -2708,7 +2711,8 @@ let syncAdvisorToolsRef=null
         if(exec.name==='update_goal'&&session)closing.delete(String(session.id))
         if(exec.name==='update_goal' && exec.arguments?.action==='complete' && session && !isSubagentSession(session)
           && pluginConfig.metaSupervisor===true && pluginConfig.legacyStageReviews!==true
-          && (adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'){
+          && (wish.enabled(session)||(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc')){
+          if(wish.busy(session))return 'Finish outstanding Wish tickets before acceptance.'
           const sid=String(session.id),pol=readPolicy({home:DSH_HOME,sessionId:sid})
           if(pol.injectPacket && pol.advisor!==false){
             const gate=adapter.enableGate?.ensure(sid)
@@ -2909,7 +2913,7 @@ let syncAdvisorToolsRef=null
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),
           proposalDecision:args=>proposalDecision?.(args)||{ok:false,reason:'proposal-engine-disabled'},
           lensList:()=>lensRegistry.list(),lensSearch:q=>({domains:lensRegistry.search(q),drafts:lensRegistry.searchDrafts(q)}),lensCards:(cwd,q)=>lensRegistry.readCards({header:{cwd}},q),lensImport:args=>lensRegistry.importLens(args),lensBind:args=>lensRegistry.bind(args),
-           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
+           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1','wish-ptc-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
           interpret: (p) => runInterceptInput(ctx, p),
@@ -2940,7 +2944,7 @@ let syncAdvisorToolsRef=null
     // 预设提示（2026-10-19）：GET 读、POST 清（forever 会写进设置）。
     getNotice: (p) => adapter.getPresetNotice(p && p.sessionId),
     // 回车前的预设闸门（2026-10-19）：优先问 sessionController 的会话头，其次用事件里记下的。
-    getPreset: (sid) => adapter.presetOf(sid),
+    getPreset: (sid) => adapter.presetOf(sid) || adapter.agentFor(sid)?.session?.header?.agentPreset,
     getPresetPending: () => adapter.pendingPreset(),
     clearPresetPending: () => adapter.clearPresetPending(),
     sessionFirstSeen: (sid) => adapter.sessionFirstSeen(sid),
@@ -3295,7 +3299,7 @@ let syncAdvisorToolsRef=null
           // 顺序无关紧要（这些事件不是回合边界），但"先收后判"省得日后加事件类型时漏收。
           try {
             if (sid) {
-              if(isRealUserInput(event)){adapter.english?.bind(sid,extractMessageId(event),extractUserText(event));void adapter.refreshSessionPreset(sid)}
+              if(isRealUserInput(event)&&!isWish(session,adapter.presetOf(sid))){adapter.english?.bind(sid,extractMessageId(event),extractUserText(event));void adapter.refreshSessionPreset(sid)}
                if (submitted) adapter.capability.bindSubmitted(sid, submitted.runId, extractMessageId(event), event.seq)
                const changed=adapter.capability.observe(session,event)
               if (changed === 'new-input' && !submitted) adapter.optimizationRuns.cancel(sid)

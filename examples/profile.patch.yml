@@ -5,6 +5,14 @@
   name: "@dsh-external/dsh-wish-specializer"
   config:
     metaSupervisor: true
+    # Wish PTC uses independent native sessions. These slots never select an interpreter.
+    wishPTC:
+      models:
+        router: { provider: litellm, model: k3.1-pro }
+        build: { provider: litellm, model: 'glm-5.4[1m]' }
+        scout: { provider: litellm, model: deepseek-v4.1-flash }
+        recover: { provider: litellm, model: MiniMax-M4 }
+        visual: { provider: litellm, model: MiniMax-M4 }
     interpreter:
       provider: litellm
       model: deepseek-v4.1-flash

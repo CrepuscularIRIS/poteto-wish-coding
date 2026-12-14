@@ -794,7 +794,7 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
         const dismissed = typeof presetDismissed === 'function' ? presetDismissed() === true : false
         // 2026-10-19 用户确认口径：**只有非 Wish 且非 PTC 才提醒**（这两个预设本身就是推荐态）。
         // 注意：PTC 会话按此口径不会弹窗——那不是"没实现"，是设计如此（debug 里 preset 会有值）。
-        const notice = preset && preset !== 'wish' && preset !== 'ptc' && preset !== 'research' && !dismissed ? { preset } : null
+        const notice = preset && preset !== 'wish' && preset !== 'ptc' && preset !== 'wish-ptc' && preset !== 'research' && !dismissed ? { preset } : null
         // via=watch 是"盯着输入区"的探测（打字每几百毫秒一次）⇒ 不进台账；只记真正的回车询问与调试查询
         const via = String(query.get('via') || 'direct')
         if (via !== 'watch') {

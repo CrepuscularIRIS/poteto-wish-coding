@@ -3633,6 +3633,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         PRESET_NOTICE_SHOWN = true
         setNotice({ preset: '', intro: true })
       }, [sessionId, data, s && s.presetNoticeDismissed])
+      const [directSession,setDirectSession]=React.useState(null)
       // 第二个触发（2026-10-19 用户）：**在新会话里把预设切到非 PTC/Wish** 时也要弹。
       // 只认"预设真的变了"（宿主返回的 presetAt 变化），挂载/首帧不弹，避免又变成乱弹。
       React.useEffect(() => {
@@ -3642,6 +3643,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const tick = () => {
           apiGet('/preset?via=watch&light=1&session=' + encodeURIComponent(sessionId)).then((r) => {
             if (stopped || !r || r.ok !== true) return
+            setDirectSession(r.preset==='wish-ptc'?sessionId:null)
             const at = r.presetAt || null
             if (!seen.armed) { seen.armed = true; seen.at = at; return }
             if (!at || at === seen.at) return
@@ -3760,7 +3762,8 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       englishRef.current=englishOn
       const inputActionsRef = React.useRef(inputActions)
       inputActionsRef.current = inputActions
-      const canArm = !!(inputActions && typeof inputActions.submit === 'function' && sessionId) && pipelineReady
+      // A submit can race the first preset response. Keep ownership until /interpret releases the original draft.
+      const canArm = !!(inputActions && typeof inputActions.submit === 'function' && sessionId) && pipelineReady && (directSession!==sessionId || hold?.phase==='optimizing')
       canArmRef.current = canArm
       // 斜杠命令放行（0.8）：名单来自设置，但**只有宿主确认该命令当前已注册**才会出现在 active 里。
       // 拿不到清单、没列、没注册 ⇒ 一律交还宿主（旧行为）——我们不认识这条命令，就绝不接管它。
@@ -3918,6 +3921,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         apiPost('/interpret', { sessionId, text, messageId: run.runId, generation: run.generation }, ac ? { signal: ac.signal } : undefined).then((r) => {
           if (!pipelineRef.current.ready || !currentHoldRun(sessionId, run) || run.stopped || run.intent) return
           run.controller = null
+          if(r?.status==='direct'&&r.runId===run.runId){releaseHold(text,{...h,injectCard:false},'skipped');return}
           if (!r || r.ok !== true) {
             settleFailure(text, h, reasonText((r && r.reason) || 'unknown'))
             return
@@ -4484,6 +4488,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const ovExit = useExit(!!shown, 240)   // 与拦截面板的果冻退场（错峰 48ms + 160ms）对齐
       const ovShown = useLast(shown)
 
+      if(sessionId&&directSession===sessionId)return h('span',{'data-po06':'wish-ptc','data-po06-actions':'0',title:L('原话直发，按任务派工','Original input. Task-based routing.'),style:{opacity:0.72,fontSize:12}},'Wish PTC')
       return h(React.Fragment, null,
         sessionId?h(AdvisorTimeline,{sessionId}):null,
         // 控件栏分两层：第一行放"设定类"，第二行放"范围类"。

@@ -72,6 +72,10 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   for(const args of [{goal_id:'older'},{revision:2}]){close(args);await denied()}
   session.header.agentPreset='standard'
   assert.equal(close(),undefined);await denied()
+  session.header.agentPreset='wish-ptc'
+  await denied()
+  assert.match(close(),/consult_task/)
+  add('turn/end');await denied()
   session.header.agentPreset='ptc'
   assert.match(close(),/consult_task/)
   add('turn/end');await denied()

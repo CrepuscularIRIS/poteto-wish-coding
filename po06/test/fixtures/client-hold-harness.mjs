@@ -31,7 +31,7 @@ function element() {
 // Runs the real registered ControlBar, hooks, effects, composer events, and panel callbacks.
 // Network completions deliberately ignore abort so tests can deliver a truly late response.
 export function loadHoldClient({ permission = 'auto', englishMode = false, sessionSettings = {}, optimizationGeneration,
-  pipelineRevision = 'single-run-1', deferStatus = false } = {}) {
+  pipelineRevision = 'single-run-1', deferStatus = false, legacyComposer = true } = {}) {
   const requests = [], submissions = [], order = [], timers = new Map(), mounts = []
   const armed = new Map()
   let timerId = 0, rendering = null, cursor = 0, active = null, ControlBar, revision = pipelineRevision
@@ -120,7 +120,7 @@ export function loadHoldClient({ permission = 'auto', englishMode = false, sessi
   const dispose = mod.apply({ locale: 'en', slots: {
     register(def, component) { if (def.name === 'conversation.input.left') ControlBar = component; return () => {} },
     inject: (_, callback) => callback(),
-  } })
+  } }, legacyComposer ? { legacyComposer: true } : undefined)
   function render(mount) {
     let passes = 0
     while (mount.live && mount.dirty) {

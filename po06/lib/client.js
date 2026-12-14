@@ -5568,7 +5568,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
     // 两层保险缺一不可 —— ① `inject` 声明（cordis 才允许读、并把启动顺序排在服务就绪之后）；
     // ② 这里的 try/catch（万一某个 profile 没有 locale 服务，最坏是"用中文兜底"，**绝不是整页崩**）。
     const readSvc = (ctx, name) => { try { return (ctx && ctx[name]) || null } catch (e) { return null } }
-    exports.apply = function apply(ctx) {
+    exports.apply = function apply(ctx, options) {
       // 抢注单例 token：**最新实例获胜**（HMR 重新求值后，旧实例必须让位）。
       // ⚠ 抢注之后要**每次挂载前复核**（isLive）——只在 apply 时刻判一次等于没判，
       // 因为那一刻 token 一定是自己刚写进去的（第一版就是这么写的，见 EV-0142）。
@@ -5937,7 +5937,8 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const registerView=()=>ctx.slots.register({name:'conversation.view',id:NS+'-collaboration-view',order:11,label:()=>L('Wish 顾问','Wish advisors')},CollaborationPanel)
         own(typeof ctx.slots.inject==='function'?ctx.slots.inject('conversation.view',registerView):registerView())
       }catch(e){console.warn('[po06] collaboration view unavailable',e)}
-      mount('conversation.input.left', 'prompt-optimizer', 20, ControlBar)
+      // Keep the timeline without mounting the legacy Options UI or draft interceptors.
+      mount('conversation.input.left', 'prompt-optimizer', 20, options?.legacyComposer === true ? ControlBar : AdvisorTimeline)
       mount('shell.overlay', NS + '-panel', 40, () => null)   // 面板本体在控件栏里渲染；这一条保证浮层槽可用
       mount('settings.plugins.tab', NS, 40, SettingsTab)
       // ⑤ 「本次注入」卡片：挂宿主的 **commandview** 子槽（按命令名分发，/vmake 同款机制）。

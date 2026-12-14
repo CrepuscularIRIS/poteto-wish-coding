@@ -4488,7 +4488,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const ovExit = useExit(!!shown, 240)   // 与拦截面板的果冻退场（错峰 48ms + 160ms）对齐
       const ovShown = useLast(shown)
 
-      if(sessionId&&directSession===sessionId)return h('span',{'data-po06':'wish-ptc','data-po06-actions':'0',title:L('原话直发，按任务派工','Original input. Task-based routing.'),style:{opacity:0.72,fontSize:12}},'Wish PTC')
+      if(sessionId&&directSession===sessionId)return h(React.Fragment,null,h(AdvisorTimeline,{sessionId}),h('span',{'data-po06':'wish-ptc','data-po06-actions':'0',title:L('原话直发，按任务派工','Original input. Task-based routing.'),style:{opacity:0.72,fontSize:12}},'Wish PTC'))
       return h(React.Fragment, null,
         sessionId?h(AdvisorTimeline,{sessionId}):null,
         // 控件栏分两层：第一行放"设定类"，第二行放"范围类"。

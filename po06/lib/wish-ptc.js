@@ -109,7 +109,7 @@ export class Board{
   if(this.candidate)this.engine.decide(id,{kind:'accept',title:topic,scope:task,reason:'local router',evalId:this.candidate.evalId})
   const row=[...this.rows.values()].find(r=>this.repo.tickets.get(r.id).origin.triggerId===id)||this.rows.get(prior?.id)
   if(!row||row.state!=='queued')throw Error('ticket unavailable, choose a new topic')
-  Object.assign(row,{thread,focus,lastSeq:events.at(-1)?.seq??0,goalId:current?.id,revision:current?.revision,task,request:user?textOf(user):'',objective:current?.objective,proof:proof?.report,report:undefined})
+  Object.assign(row,{thread,focus,requestSeq:user?.seq,lastSeq:events.at(-1)?.seq??0,goalId:current?.id,revision:current?.revision,task,request:user?textOf(user):'',objective:current?.objective,proof:proof?.report,report:undefined})
   this.save();this.pump()
   return {ticket:row.id,state:row.state}
  }
@@ -294,5 +294,11 @@ export function installWishPTC(ctx,{config,home,preset,remember}){
   })
   scope.effect(()=>dispose)
  })
- return {enabled,busy:session=>boards.get(session.id)?.busy()||false}
+ function worker(source,settled=false){
+  const b=boards.get(source.header?.parentSession)
+  if(!b||b.closed||!isWishChild(source))return
+  const row=[...b.rows.values()].find(r=>r.childId===source.id&&r.role!=='scout'&&(settled||r.state==='running'))
+  if(row)return {session:b.parent.session,row}
+ }
+ return {enabled,worker,flash:route(config,'scout'),busy:session=>boards.get(session.id)?.busy()||false}
 }

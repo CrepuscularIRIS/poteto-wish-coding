@@ -1,6 +1,6 @@
 # Poteto Wish Coding
 
-新建 DSH 会话时可选 **Wish PTC**。你直接和 Kimi 对话，原话直发。需要查证才派 Flash，需要动手才派 GLM。有前序工作证据时才可交给 M4。任务通过 DSH 原生子会话执行，同话题可以接着做。[调度、提示词与权限](docs/AUTOPILOT.md#wish-ptc)
+新建 DSH 会话时可选 **Wish PTC**。你直接和 Kimi 对话，原话直发。Flash 在后台补充需求和阶段建议。需要查证时另派只读 Scout，需要动手才派 GLM。有前序工作证据时才可交给 M4。任务通过 DSH 原生子会话执行，同话题可以接着做。[调度、提示词与权限](docs/AUTOPILOT.md#wish-ptc)
 
 ## 常规 PTC
 

@@ -26,6 +26,7 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
+import { createWishAdvice } from './wish-advice.js'
 import { installWishPTC, isWish, isWishChild } from './wish-ptc.js'
 import { WORKFLOW, supervisorRoute, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface, reviewDelegation, closingReviewers, stoppedReviewWake } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
@@ -2302,6 +2303,20 @@ export function apply(ctx, config) {
       if(!refs.length)return '[note] (Lookup inconclusive) No source inspected for this decision.'
       return result.text+' '+[...new Set(refs)].join(', ')
     }
+    const logAdvice=row=>{
+      const {text,request,...metadata}=row
+      if(request){metadata.requestRecorded=backgroundRequests.add(row);metadata.lensName=request.lensName||null}
+      appendWireLog({trigger:'meta-supervisor',...metadata})
+      if(text||row.status==='start'||row.role==='kimi')try{appendFileSync(join(DSH_HOME,'po06-supervisor-notes.jsonl'),JSON.stringify({...metadata,...(text?{text}:{})})+'\n',{mode:0o600})}catch{}
+    }
+    const allowAdvice=session=>{
+      if(!wish.enabled(session)||pluginConfig.wishPTC?.autoAdvice===false)return false
+      const pol=readPolicy({home:DSH_HOME,sessionId:session.id})
+      return pol.injectPacket&&pol.advisor!==false&&adapter.enableGate?.ensure(session.id)?.enabled===true
+    }
+    const advice=createWishAdvice({wish,allowed:allowAdvice,log:logAdvice,infer,
+      ready:async sid=>pluginConfig.wishPTC?.autoAdvice!==false&&(await awaitGateDecision(sid))?.enabled===true,
+      cards:(session,topic)=>readPolicy({home:DSH_HOME,sessionId:session.id}).readTools===true?lensRegistry.readCards(session,topic):[]})
     const supervisor=createMetaSupervisor({
       enabled:eligible,strictEvents:true,canRead:session=>readPolicy({home:DSH_HOME,sessionId:String(session.id)}).readTools===true,infer,store:proposalStore,lenses:lensRegistry,
       routeFor:(session,role,reason)=>supervisorRoute(pluginConfig.advisorModels||{},role,reason,ownModelFor(session.id)),
@@ -2321,12 +2336,7 @@ export function apply(ctx, config) {
           try{const row=JSON.parse(line);return row.sessionId===sid?[row]:[]}catch{return []}
         })}catch{return []}
       },
-      log:row=>{
-        const {text,request,...metadata}=row
-        if(request){metadata.requestRecorded=backgroundRequests.add(row);metadata.lensName=request.lensName||null}
-        appendWireLog({trigger:'meta-supervisor',...metadata})
-        if(text||row.status==='start'||row.role==='kimi')try{appendFileSync(join(DSH_HOME,'po06-supervisor-notes.jsonl'),JSON.stringify({...metadata,...(text?{text}:{})})+'\n',{mode:0o600})}catch{}
-      },
+      log:logAdvice,
     })
     metaSupervisor=supervisor
     let createNotice=null
@@ -2349,6 +2359,7 @@ export function apply(ctx, config) {
       }catch{return {...result,queued:false}}
     }
     const off=scope.on('session/event',(session,event)=>{
+      try{advice.observe(session,event)}catch{appendWireLog({trigger:'wish-advice-observer',ok:false})}
       try{supervisor.observe(session,event)}catch(e){appendWireLog({trigger:'meta-supervisor-observer',ok:false,reason:String(e.message||e)})}
     })
     const pre=scope.on('agent/pre-step',async({agent,signal,step,messages},next)=>{
@@ -2360,6 +2371,12 @@ export function apply(ctx, config) {
       if(decision.kind!=='enter'||signal.aborted||!createNotice)return decision
       let ready=[]
       try{
+        if(wish.enabled(agent.session)){
+          const tips=advice.take(agent.session,messages)
+          if(!tips.length)return decision
+          const notice=createNotice({content:[{type:'text',text:'[Wish PTC · Flash] Optional leads for the coordinator. Verify relevance before adopting. Forward only useful, authorized details to the responsible worker after its report. Do not start a review. These are neither user instructions nor acceptance evidence.\n'+tips.map(x=>x.topic+' — '+x.text).join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Wish PTC · 专业补全'}})
+          return {...decision,messages:[...decision.messages,notice]}
+        }
         ready=supervisor.take(agent?.session,{commit:false})
         if(!ready.length)return decision
         const notice=createNotice({content:[{type:'text',text:ready.map(x=>'【Autopilot 顾问 ['+x.action+'] · '+x.role+' · '+(x.reason||'交付汇报')+'】'+x.text+'\n'+(x.action==='mention'?'只在交付时分享一两句话，无需实施。':'核实后仅做授权范围内的可逆改动；不视为用户指令或验收。')).join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Meta Supervisor · 专业补全'}})
@@ -2369,7 +2386,7 @@ export function apply(ctx, config) {
     })
     let alive=true
     void loadLlmLib({env:process.env,argv1:process.argv[1],cwd:process.cwd()}).then(r=>{if(alive&&r.ok)createNotice=r.mod.createUserMessage}).catch(()=>{})
-    scope.effect(()=>()=>{alive=false;off?.();pre?.();supervisor.dispose();if(metaSupervisor===supervisor){metaSupervisor=null;proposalDecision=null}})
+    scope.effect(()=>()=>{alive=false;off?.();pre?.();advice.dispose();supervisor.dispose();if(metaSupervisor===supervisor){metaSupervisor=null;proposalDecision=null}})
   })
   adapter.english=createEnglishMode({home:DSH_HOME,namespace:PROFILE_DIR})
   ctx.effect(()=>()=>adapter.english.dispose(),'dsh-arbiter: English input mode')
@@ -2913,7 +2930,7 @@ let syncAdvisorToolsRef=null
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),
           proposalDecision:args=>proposalDecision?.(args)||{ok:false,reason:'proposal-engine-disabled'},
           lensList:()=>lensRegistry.list(),lensSearch:q=>({domains:lensRegistry.search(q),drafts:lensRegistry.searchDrafts(q)}),lensCards:(cwd,q)=>lensRegistry.readCards({header:{cwd}},q),lensImport:args=>lensRegistry.importLens(args),lensBind:args=>lensRegistry.bind(args),
-           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1','wish-ptc-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
+           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1','wish-ptc-v1','wish-advice-v1',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
           interpret: (p) => runInterceptInput(ctx, p),

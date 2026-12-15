@@ -9,8 +9,8 @@
 原文直接进入 Kimi。工作流沿用 [SuperAgent 的工单引擎](../THIRD_PARTY_NOTICES.md) 和 DSH 原生子会话，收件箱改为当前对话。没有飞书监听、自动发帖或推送。常规 PTC 继续使用自己的工作流。
 
 - Kimi 按可独立交付的结果拆分。多个结果调用一次 `wish_dispatch({items:[...]})`，每项给稳定的 topic、role、原文片段 quote 和仅限用户目标及边界的 task。先处理明确 stop。已在运行的同话题接受追问，完成后复用原子会话。用户暂停优先，讨论不派工。状态用 wish_tasks 查询，禁止轮询。
-- 每个对话最多一个写入型任务和两个独立只读任务并发。目录共享，工单间不会自动合并代码。用户原话和模型任务说明分列，文件及外部资料没有授权能力。工单存于 DSH_HOME/wish-ptc。重复输入按话题、用户消息及证据去重。
-- Router 只提供工单、提问、Goal 和最后的验收工具，不开放文件、终端、通用代码执行、MCP 或自由委派。工具受角色和工单状态限制。GLM 的终端仍使用宿主自身的沙箱和审批策略。
+- 每个对话最多两个写入任务、两个独立调查或只读任务。同一话题和角色从普通会话转入 Goal 时接续运行中的工单。不同 Goal 版本的验收证据保持隔离。用户原话和模型任务说明分列，文件及外部资料没有授权能力。工单存于 DSH_HOME/wish-ptc。重复输入按话题、用户消息及证据去重。
+- Router 只提供工单、提问、Goal 和最后的验收工具，不开放文件、终端、通用代码执行、MCP 或自由委派。工具受角色和工单状态限制。完整终端仍受宿主沙箱和审批策略控制。
 
 ### 方法与工具
 
@@ -18,13 +18,23 @@
 |---|---|---|
 | Kimi | 目标不清、用户有例外、进度和交付 | 复述目标，必要时一次只问一件事。按工单汇报结果、证据和限制。 |
 | GLM · build | 开发、迁移、排错 | 规划和编码由执行者决定。按需选 performance、invariant、migration、prototype、simplify、verify、architecture、comments。先复现，后回归。 |
-| DS · scout | 独立选型报告，或 GLM 工单内的具体缺口 | expert 找专业遗漏，background 查证，reframe 补术语，process 对照目标，transfer 提炼外部示例，github 只查公开仓库。工作区检索与 GitHub 工具分开。 |
-| M4 · recover | 实现工单的证据显示长程目标偏离 | 传 evidence 工单 ID。只读，给出被推翻的假设、回退点和判别实验。GLM 按证据继续。 |
+| DS · develop | 独立功能、前端、原型、局部修复 | 默认 High，沿用 build 的按需方法和测试规范。 |
+| DS · investigate | 最小复现、验证假设 | 默认 High，只读源码，通过 wish_test 在临时目录跑实验。没有实验记录时禁止交卷。 |
+| DS · scout | 独立选型报告，或实现工单内的具体缺口 | expert 找专业遗漏，background 查证，reframe 补术语，process 对照目标，transfer 提炼外部示例，github 只查公开仓库。工作区检索与 GitHub 工具分开。 |
+| M4 · recover | 重复修复失败、前提被推翻、需求偏离、证据冲突、重大回滚 | 传 evidence 工单 ID。只读，给出被推翻的假设、回退点和判别实验。原执行者按证据继续。 |
 | M4 · model / visual | 从零建模，或已有预览的打磨 | model 可独立启动，visual 要求已有就绪工单。仅可在本工单 wish-assets-目录新建 OBJ、MTL、自包含 glTF。没有任意脚本权限。渲染和接入由 GLM 处理，未看到实图须说明。 |
+
+### 并行与纠偏
+
+- 两个写入任务均声明独立的 `writeRoot` 时才能并行，例如 `src/api` 与 `web`。每个范围限工作区内单一文件或目录，不能走符号链接。声明后只允许在范围内调用原生 edit 和 write，测试走 wish_test。路径重叠、未知或需要完整终端时串行。范围不能在同一工单里扩大。工单之间不自动合并代码。
+- wish_test 通过 DSH 的 bash 审批与守卫调用 Linux 的 /usr/bin/bwrap。系统工具来自 /usr，项目只读挂载到 /project，每次运行使用全新的 /tmp，无网络。需要写入时在同一条命令中复制最小样例。缺少沙箱、依赖或权限时报告缺口，禁止退回不受限命令。
+- 轻微问题由当前执行者自行修复。GLM 或 DS 调用 `wish_issue({reason:"reproduce",evidence:"..."})` 请求 DS 独立复现。需要 M4 时 reason 使用 contradiction、drift、conflict、rollback 或 repeated_failure。最后一项另传 attempts 描述两次不同尝试。都由原会话派出同级任务，深度保持 1。执行者可继续独立工作，下一步自动收到结果，或通过 `wish_issue({ticket,wait:true})` 等待。每个执行任务每轮最多四项调查与纠偏，重放相同证据复用已有结果。
+- 自动纠偏监听成功的 write、edit、apply_patch 与前台 bash、wish_test 结果。两轮修改后同一条命令出现相同的可识别断言、测试或编译错误，派一次 M4。仅重跑、只读工具失败、经过一定步数或时间都不触发。必须复跑同一检查并成功。无法从日志识别的情况由执行者显式提交。可设 wishPTC.autoRecovery=false 关闭自动触发。
+- 这些角色都可以在普通会话中使用。无需递归子代理。路由器根据任务边界选择角色，独立开发部分交给 develop，核心与集成交给 build。发布、外部副作用与扩大需求不在纠偏权限内。
 
 ### 直接把补全交给实现者
 
-Kimi 为 build 附加 lookup 和可选 lookupFocus，或 GLM 使用 `wish_research({question,focus})`。同一问题只调查一次，每次实现分派最多四个问题，同一时间只查一个。结果在下一次自然推理交给对应 GLM。Kimi 指派的 lookup 必须在交卷前送达 GLM。GLM 可用原问题和 wait=true 取回。结果缺失、失败或未领取时，工单停在 blocked，不能进入终验。GLM 自行发起的额外查询仍为可选。没有单独的每几步顾问调用，迟到的结果不能重启任务。wishPTC.autoAdvice=false 可关闭工单内的 DS 补全。
+Kimi 为 build 或 develop 附加 lookup 和可选 lookupFocus，或执行者使用 `wish_research({question,focus})`。同一问题只调查一次，每次实现分派最多四个问题，同一时间只查一个。结果在下一次自然推理交给对应执行者。Kimi 指派的 lookup 必须在交卷前送达执行者。执行者可用原问题和 wait=true 取回。结果缺失、失败或未领取时，工单停在 blocked，不能进入终验。执行者自行发起的额外查询仍为可选。没有单独的每几步顾问调用，迟到的结果不能重启任务。wishPTC.autoAdvice=false 可关闭工单内的 DS 补全。
 
 明确要求完整验收时先创建原生 Goal。所有必要工单回报后申请完成。Codex Desktop 通过且回执绑定当前工单版本、交付文件和检查证据时，才允许完成并由 Kimi 汇报。未配置或未通过验收时报告缺口。纯对话及普通工单不触发付费终验。
 

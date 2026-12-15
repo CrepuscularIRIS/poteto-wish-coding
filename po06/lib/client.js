@@ -4776,7 +4776,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       return h('div',{'data-po06':'wish-tickets'},...tickets.map((row,i)=>h('details',{key:row.topic+':'+i,
         style:{padding:'9px 0',borderBottom:'1px solid var(--po06-border,rgba(128,128,128,.2))',overflowWrap:'anywhere'}},
         h('summary',{style:{cursor:'pointer'}},h('strong',{style:{color:T('acc')}},taskLabel(row.state)),' · ',row.task||row.topic),
-        h('p',{style:S.muted},[row.model,row.topic].filter(Boolean).join(' · ')),
+        h('p',{style:S.muted},[row.model,row.role,row.topic,row.writeRoot,row.reason].filter(Boolean).join(' · ')),
         row.report?h('div',{style:{whiteSpace:'pre-wrap'}},row.report):null,
         ...(row.research||[]).map((q,j)=>h('details',{key:j,style:{marginTop:9}},
           h('summary',{style:{cursor:'pointer'}},q.model,' · ',q.state==='ready'&&q.taken?L('执行者已领取','Delivered'):taskLabel(q.state),' · ',q.question),
@@ -4787,11 +4787,11 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const partial=typeof props.useToolCallArgumentsPartial==='function'?props.useToolCallArgumentsPartial():''
       const args=advisorArgsOf(props,partial)||{}
       const result=props.phase==='result'?advisorValueOf(props.block):null
-      const label={wish_dispatch:L('分配任务','Assign work'),wish_tasks:L('任务进展','Progress'),wish_asset:L('模型资产','Model asset'),wish_research:L('查证','Research')}[action]
+      const label={wish_dispatch:L('分配任务','Assign work'),wish_tasks:L('任务进展','Progress'),wish_asset:L('模型资产','Model asset'),wish_research:L('查证','Research'),wish_issue:L('调查与纠偏','Investigate or correct'),wish_test:L('隔离测试','Isolated test')}[action]
       const rows=result?.tickets||[result||{}]
       const inputs=args.items||[args]
       const failed=result?.error||props.block?.isError||rows.some(r=>r.error)
-      const title=action==='wish_tasks'?null:args.question||args.task||args.name||inputs[0]?.task
+      const title=action==='wish_tasks'?null:args.question||args.task||args.name||args.reason||inputs[0]?.task
       const summaryState=state=>action==='wish_dispatch'&&state==='running'?L('已派出','Assigned'):taskLabel(state)
       const brief=failed?L('未成功','Failed'):rows.length>1?String(rows.length)+L(' 项',' tasks'):rows[0]?.state?summaryState(rows[0].state):''
       return h('details',{...themeAttrs(),'data-po06':action,style:{fontSize:13,lineHeight:1.6,overflowWrap:'anywhere'}},
@@ -6141,7 +6141,7 @@ const react = require("react")
       mountKeyed('tool.call.toolview', 'posix', PosixToolRow)
       mountKeyed('tool.call.toolview', 'bash', BashToolRow)
       mountKeyed('tool.call.toolview', 'consult_task', AdvisorToolRow)
-      for(const action of ['wish_dispatch','wish_tasks','wish_research','wish_asset']){
+      for(const action of ['wish_dispatch','wish_tasks','wish_research','wish_asset','wish_issue','wish_test']){
         mountKeyed('tool.call.toolview',action,props=>WishToolRow({...props,action}))
       }
 

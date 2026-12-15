@@ -25,7 +25,7 @@ export class Research {
  take(childId){
   const b=this.board
   if(b.closed||!b.allowed())return []
-  const row=[...b.rows.values()].find(r=>r.childId===childId&&r.role==='build'&&r.state==='running')
+  const row=[...b.rows.values()].find(r=>r.childId===childId&&['build','develop'].includes(r.role)&&r.state==='running')
   const items=(row?.research||[]).filter(x=>x.state==='ready'&&!x.taken)
   if(!items.length)return []
   for(const item of items)item.taken=true
@@ -34,7 +34,7 @@ export class Research {
  }
  async start(row,{question,focus='expert',wait=false},model,prompt){
   const b=this.board
-  if(b.closed||!b.allowed()||row?.role!=='build'||row.state!=='running'||b.rows.get(row.id)!==row)throw Error('research unavailable')
+  if(b.closed||!b.allowed()||!['build','develop'].includes(row?.role)||row.state!=='running'||b.rows.get(row.id)!==row)throw Error('research unavailable')
   if(typeof question!=='string'||!question.trim()||question.length>1200)throw Error('provide a specific research question')
   const id=key(row.id,row.assignment,row.requestSeq,normalized(question))
   row.research??=[]

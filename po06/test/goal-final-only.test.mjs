@@ -19,10 +19,12 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
  const effect=fn=>{const off=fn();if(typeof off==='function')cleanup.push(off)}
  const tools={schemas:()=>[...defs.values()],register:t=>{defs.set(t.name,t);return ()=>{}},guard:fn=>{guards.push(fn);return ()=>{}}}
  const agents=new Map(),stopped=[],hooks=[]
+ let installWish
  const ctx={effect,get:k=>k==='tools'?tools:k==='agents'?agents:null,on(name,fn){
    if(name==='session/event')hooks.push(fn)
    return ()=>{}
  },inject(names,cb){
+   if(names.join(',')==='agents,subagents,tools,systemPrompt')installWish=cb
    if(names[0]==='subagents')cb({effect,subagents:{interrupt:(id,auth)=>stopped.push([id,auth.kind,auth.agent])}})
    if(names.includes('tools')&&names.includes('llm'))cb({effect,tools,llm:{},on:(name,fn)=>{listeners.push(name);return ()=>{}}})
  }}
@@ -113,7 +115,33 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   writeFileSync(path,JSON.stringify({goalRevision:1,acceptanceSurface:'browser',id:'ok',codexThreadId:'thread',reviewStatus:'no-findings',pending:[],sources,uiEvidence:[{surface:'browser',action:'click',before:'a',after:'b'}]}))
   assert.equal(close(),undefined)
   await denied()
+  // Repeat the positive and stale paths with a real Wish board in this temporary home.
+  session.header.agentPreset='wish-ptc'
+  const wishHooks={}
+  let childId
+  installWish({agents,tools,effect,systemPrompt:{context(){}},on:(name,fn)=>{wishHooks[name]=fn},
+    subagents:{async startActivation(spec){childId=spec.childId}}})
+  exec.agent.id=session.id
+  const dispatch=defs.get('wish_dispatch')
+  const started=await dispatch.execute({topic:'demo',role:'build',task:'test demo'},exec)
+  assert.equal(started.state,'running')
+  assert.match(close(),/outstanding/)
+  add('user/message',{source:{kind:'subagent-settled',senderSessionId:childId,stopReason:'completed'},content:[{type:'text',text:'tested'}]})
+  wishHooks['session/event'](session,events.at(-1))
+  const tickets=(await defs.get('wish_tasks').execute({},exec)).tickets
+  assert.equal(tickets[0].state,'ready')
+  assert.match(close(),/already dispatched/,'old receipt has no ticket revision')
+  const wishRevision=createHash('sha256').update(JSON.stringify([tickets])).digest('hex').slice(0,32)
+  const valid={goalRevision:1,acceptanceSurface:'browser',id:'ok',codexThreadId:'thread',reviewStatus:'no-findings',pending:[],sources,wishRevision,uiEvidence:[{surface:'browser',action:'click',before:'a',after:'b'}]}
+  for(const stale of [{wishRevision:'prior'},{uiEvidence:[]},{pending:['missing evidence']},{reviewStatus:'findings'}]){
+    writeFileSync(path,JSON.stringify({...valid,...stale}))
+    assert.match(close(),/already dispatched/)
+  }
+  writeFileSync(path,JSON.stringify(valid))
+  assert.equal(close(),undefined)
   writeFileSync(join(home,'demo.html'),'changed')
+  assert.match(close(),/already dispatched/)
+  session.header.agentPreset='ptc'
   assert.match(close(),/already dispatched/)
   await denied()
   add('goal/change',{operation:'pause',goal:{...goal,phase:'paused'}})

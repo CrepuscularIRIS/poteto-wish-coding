@@ -24,7 +24,7 @@
 
 ### 直接把补全交给实现者
 
-Kimi 为 build 附加 lookup 和可选 lookupFocus，或 GLM 使用 `wish_research({question,focus})`。同一问题只调查一次，每次实现分派最多四个问题，同一时间只查一个。结果在下一次自然推理交给对应 GLM。依赖关键事实时，用原问题和 wait=true 取回。没有单独的每几步顾问调用，迟到的结果不能重启任务。wishPTC.autoAdvice=false 可关闭工单内的 DS 补全。
+Kimi 为 build 附加 lookup 和可选 lookupFocus，或 GLM 使用 `wish_research({question,focus})`。同一问题只调查一次，每次实现分派最多四个问题，同一时间只查一个。结果在下一次自然推理交给对应 GLM。Kimi 指派的 lookup 必须在交卷前送达 GLM。GLM 可用原问题和 wait=true 取回。结果缺失、失败或未领取时，工单停在 blocked，不能进入终验。GLM 自行发起的额外查询仍为可选。没有单独的每几步顾问调用，迟到的结果不能重启任务。wishPTC.autoAdvice=false 可关闭工单内的 DS 补全。
 
 明确要求完整验收时先创建原生 Goal。所有必要工单回报后申请完成。Codex Desktop 通过且回执绑定当前工单版本、交付文件和检查证据时，才允许完成并由 Kimi 汇报。未配置或未通过验收时报告缺口。纯对话及普通工单不触发付费终验。
 

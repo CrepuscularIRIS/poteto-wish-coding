@@ -130,10 +130,20 @@ test('Wish tools are scoped. Router and scout cannot write or delegate via other
  const owned=await defs.get('wish_dispatch').def.execute(job('lookup','scout'),main)
  const actual={agent:{session:{id:h.calls[0].childId,header:{parentSession:'parent'}}}}
  assert.equal(guard({...actual,name:'read'}),undefined)
- assert.ok(guard({...actual,name:'bash'}))
+ for(const name of ['ops_glob','ops_grep','ops_inspect_local_file']){
+  assert.equal(guard({...actual,name}),undefined)
+  assert.ok(guard({...main,name}))
+ }
+ for(const name of ['bash','ops_write_file','ops_discover_tools','ops_replace','ops_execute'])assert.ok(guard({...actual,name}))
  hooks['session/event'](h.parent.session,{...end(h.calls[0].childId),seq:2})
  assert.ok(guard({...actual,name:'read'}))
  assert.equal(owned.state,'running')
+ const check=v=>assert.deepEqual(v,JSON.parse(JSON.stringify(v)))
+ check(owned)
+ check(await defs.get('wish_tasks').def.execute({},main))
+ const batch=await defs.get('wish_dispatch').def.execute({items:[job('lookup','scout')]},main)
+ check(batch)
+ assert.equal(batch.tickets[0].ticket,owned.ticket)
  assert.ok(guard({...main,name:'consult_task',arguments:{advisorRoute:'default'}}))
  const res=await defs.get('wish_dispatch').def.execute(job('save'),main)
  assert.equal(res.state,'running')
@@ -205,4 +215,50 @@ test('one bounded DS lookup directly to its worker, never via the router or acro
  done({stopReason:'completed',output:[{type:'text',text:'late result'}]})
  await turn()
  assert.deepEqual(b.takeNotes(row.childId),[])
+})
+
+test('DS local aliases stay read-only, public research stays isolated, unavailable is not evidence',async t=>{
+ const h=harness(t),b=h.load()
+ h.api.startActivation=async spec=>{h.calls.push(spec);return {result:Promise.resolve({stopReason:'completed',output:[{type:'text',text:'**BLOCKED** no source'}]})}}
+ const a=await b.submit(job('save')),row=b.rows.get(a.ticket)
+ for(const focus of ['background','github']){
+  const args={question:'check '+focus,focus}
+  const start=b.research(row,args)
+  await start
+  const child=h.calls.at(-1).childId
+  const result=await b.research(row,{...args,wait:true})
+  assert.equal(result.state,'failed')
+  assert.match(result.text,/BLOCKED/)
+  assert.equal(b.permit(child,'ops_glob'),false)
+  assert.deepEqual(b.takeNotes(row.childId),[])
+ }
+ await b.submit({...job('public','scout'),focus:'github'})
+ const id=h.calls.at(-1).childId
+ assert.equal(b.permit(id,'github_search'),true)
+ for(const name of ['read','ops_glob','ops_grep','ops_inspect_local_file','ops_write_file'])assert.equal(b.permit(id,name),false)
+})
+
+test('an assigned lookup must be delivered before GLM can finish, even on an optimistic report',async t=>{
+ for(const mode of ['pending','unread','failed','different','prestep','wait']){
+  const h=harness(t),b=h.load()
+  let deliver
+  h.api.startActivation=async spec=>{h.calls.push(spec);return {result:new Promise(resolve=>{deliver=text=>resolve({stopReason:'completed',output:[{type:'text',text}]})})}}
+  const a=await b.submit({...job('save'),lookup:'check field',lookupFocus:'background'})
+  const row=b.rows.get(a.ticket)
+  await turn()
+  if(mode!=='pending')deliver(mode==='failed'?'BLOCKED missing':'file.js:8')
+  await turn()
+  if(mode==='prestep')assert.deepEqual(b.takeNotes(row.childId),['file.js:8'])
+  if(mode==='different'){
+   await b.research(row,{question:'another question'})
+   deliver('another file')
+   await b.research(row,{question:'another question',wait:true})
+  }
+  if(['wait','failed'].includes(mode))await b.research(row,{question:'check  field',wait:true})
+  b.observe({...end(row.childId),seq:3})
+  const success=['wait','prestep'].includes(mode)
+  assert.equal(row.state,success?'ready':'blocked',mode)
+  assert.equal(!!b.closeProblem(),!success,mode)
+  assert.equal(!!h.load().closeProblem(),!success,mode)
+ }
 })

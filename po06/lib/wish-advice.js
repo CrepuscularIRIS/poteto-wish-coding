@@ -3,7 +3,11 @@
 import {randomUUID} from 'node:crypto'
 import {key} from '../runtime/superagent/index.js'
 
+const normalized=q=>q.trim().replace(/\s+/g,' ')
 export class Research {
+ delivered(row){
+  return !row.lookup||row.research?.some(x=>x.state==='ready'&&x.taken&&normalized(x.question)===normalized(row.lookup))
+ }
  constructor(board){
   this.board=board
   this.pending=new Map()
@@ -32,7 +36,7 @@ export class Research {
   const b=this.board
   if(b.closed||!b.allowed()||row?.role!=='build'||row.state!=='running'||b.rows.get(row.id)!==row)throw Error('research unavailable')
   if(typeof question!=='string'||!question.trim()||question.length>1200)throw Error('provide a specific research question')
-  const id=key(row.id,row.assignment,row.requestSeq,question.trim().replace(/\s+/g,' '))
+  const id=key(row.id,row.assignment,row.requestSeq,normalized(question))
   row.research??=[]
   let item=row.research.find(x=>x.id===id)
   if(!item){
@@ -76,7 +80,9 @@ export class Research {
    const text=result.output.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim().slice(0,2200)
    if(!text)throw Error('empty research result')
    if(signal.aborted||!b.allowed()||b.closed||this.pending.get(item.id)!==p)return
-   item.text=text;item.state='ready'
+   item.text=text
+   if(/^\s*\**BLOCKED\b/i.test(text))throw Error('requested evidence unavailable')
+   item.state='ready'
    log('complete',{items:[{topic:row.topic,action:'do',text}],outcome:'for-worker'})
   }catch(e){
    item.state=signal.aborted?'cancelled':'failed'

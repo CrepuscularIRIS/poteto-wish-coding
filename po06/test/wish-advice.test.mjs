@@ -1,120 +1,78 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createWishAdvice} from '../lib/wish-advice.js'
+import {mkdtempSync,readFileSync,symlinkSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {Research} from '../lib/wish-advice.js'
+import {saveAsset} from '../lib/wish-ptc.js'
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
-function lab(){
- const calls=[],logs=[],events=[]
- const session={id:'p',header:{agentPreset:'wish-ptc'},snapshotEvents:()=>events}
- const child={id:'session-wptc-build-test',header:{parentSession:'p',origin:'subagent'}}
- let seq=0,enabled=true
- const row={role:'build',state:'running',task:'核实保存逻辑',requestSeq:1}
- const wish={enabled:s=>s===session&&session.header.agentPreset==='wish-ptc',busy:()=>row.state==='running',
-  worker:s=>s===child&&row.state==='running'?{session,row}:null,flash:{provider:'local',model:'test-flash'}}
- const advice=createWishAdvice({wish,allowed:()=>enabled,ready:async()=>true,log:x=>logs.push(x),
-  infer:args=>new Promise(resolve=>calls.push({...args,resolve}))})
- function emit(type,data,target=session){
-  const e={type,seq:++seq,data}
-  if(target===session)events.push(e)
-  advice.observe(target,e)
- }
- function user(content='开发一个带自动保存和导出功能的离线编辑器'){emit('user/message',{source:{kind:'user'},content})}
- function run(command,error=true,target=child){
-  const callId='c'+seq
-  emit('tool/call',{callId,name:'bash',arguments:JSON.stringify({command,description:'test recovery'})},target)
-  emit('tool/result',{message:{toolCallId:callId,isError:error,content:[{type:'text',text:error?'FAILED SECRET_RAW_OUTPUT':'ok'}]}},target)
- }
- const stage=(name,target)=>emit('todo/write',{todos:[{content:name,status:'in_progress'}]},target)
- const take=messages=>advice.take(session,messages)
- return {calls,logs,session,child,row,emit,user,run,stage,take,disable:()=>{enabled=false},dispose:advice.dispose}
+function harness(){
+ const calls=[],events=[]
+ const row={id:'a',role:'build',request:'LOCAL REQUEST',assignment:'one',state:'running',requestSeq:1,childId:'worker-a'}
+ const board={parent:{id:'router'},rows:new Map([[row.id,row]]),allowed:()=>true,
+  api:{async startActivation(spec){
+   const call={spec}
+   calls.push(call)
+   return {result:new Promise(resolve=>{call.resolve=(text,stopReason='completed')=>resolve({output:[{text,type:'text'}],stopReason})})}
+  }},save(){},log:e=>events.push(e),cards:()=>['private card']}
+ const ds=new Research(board)
+ const ask=(question,opts={})=>ds.start(row,{question,...opts},{model:'test-flash'},'scout')
+ return {ds,row,calls,board,ask,events}
 }
-test('start in background, give Kimi one actionable suggestion, ignore trivial, off and normal PTC',async()=>{
- const h=lab()
- for(const text of ['你好','继续','改个错别字','解释一下这是什么意思？'])h.user(text)
- await tick();assert.equal(h.calls.length,0)
- h.user();await tick()
- assert.equal(h.calls.length,1)
- assert.equal(h.calls[0].reason,'wish-intent')
- assert.equal(h.calls[0].model,'test-flash')
- assert.match(h.calls[0].system,/top professional/)
- assert.deepEqual(h.take(),[])
- h.calls[0].resolve('[do] (恢复) 先确认崩溃后的草稿是否仍在。')
- await tick();assert.match(h.take()[0].text,/草稿/);assert.deepEqual(h.take(),[])
- h.stage('检查');await tick();h.calls[1].resolve('on_track');await tick()
- assert.deepEqual(h.take(),[])
- h.disable();h.user();await tick();assert.equal(h.calls.length,2)
- const other=lab();other.session.header.agentPreset='ptc';other.user();await tick();assert.equal(other.calls.length,0)
+test('a missing fact starts one investigation; no timer, rephrased whitespace or duplicate wait starts a second',async()=>{
+ const {ds,calls,ask}=harness()
+ const a=await ask('where is it?')
+ assert.equal((await ask('where  is it?')).id,a.id)
+ assert.equal((await ask('something else')).state,'busy')
+ const wait=ask('where is it?',{wait:true})
+ calls[0].resolve('source.ts:5')
+ assert.equal((await wait).text,'source.ts:5')
+ assert.equal(calls.length,1)
+ assert.deepEqual(ds.take('worker-a'),[])
 })
-test('coalesce TODO changes, prioritise a repeated child failure and drop resolved checks',async()=>{
- const h=lab();h.user();await tick()
- h.stage('保存');h.stage('保存');h.stage('导出',h.child)
- h.run('pytest -k private_flag');h.run('pytest -k private_flag')
- await tick();assert.equal(h.calls.length,1)
- h.calls[0].resolve('on_track');await tick()
- assert.equal(h.calls[1].reason,'repeat-check')
- assert.doesNotMatch(JSON.stringify(h.calls[1].payload),/private_flag|SECRET_RAW_OUTPUT/)
- h.run('pytest -k private_flag',false)
- h.calls[1].resolve('[do] (stale) retry');await tick()
- assert.deepEqual(h.take(),[])
- assert.equal(h.calls[2].reason,'milestone')
- h.calls[2].resolve('[do] (export) 保存前测试空文档');await tick()
- assert.equal(h.take().length,1)
- h.stage('导出',h.child);await tick();assert.equal(h.calls.length,3)
+test('read policy off means no lookup, no pending delivery after revocation',async()=>{
+ const {board,ds,ask,calls}=harness()
+ board.allowed=()=>false
+ await assert.rejects(ask('x'),/unavailable/)
+ assert.equal(calls.length,0)
+ board.allowed=()=>true;await ask('x');board.allowed=()=>false
+ calls[0].resolve('ignored');await tick();board.allowed=()=>true
+ assert.deepEqual(ds.take('worker-a'),[])
 })
-test('only the first successful preview triggers, new input or Goal invalidates old results',async()=>{
- const h=lab();h.user('继续')
- const render=(name,isError)=>h.emit('tool/ptc-dispatch',{name:'write',arguments:{file_path:name},isError})
- render('config.json',false);render('index.html',true);await tick();assert.equal(h.calls.length,0)
- render('index.html',false);render('second.html',false);await tick()
- assert.equal(h.calls[0].reason,'first-artifact')
- h.user();await tick();assert.ok(h.calls[0].signal.aborted)
- h.calls[0].resolve('[do] (late) old');await tick();assert.deepEqual(h.take(),[])
- h.emit('goal/change',{goal:{id:'g',revision:1,phase:'active',objective:'离线编辑器'}})
- h.emit('goal/change',{goal:{id:'g',revision:2,phase:'paused'}})
- for(const call of h.calls)call.resolve('[do] (old) stale')
- await tick();assert.deepEqual(h.take(),[])
- h.dispose()
+test('public GitHub question does not forward user text or domain cards',async()=>{
+ const {ask,calls,ds}=harness()
+ await ask('vite plugin API',{focus:'github'})
+ assert.doesNotMatch(JSON.stringify(calls[0].spec.prompt),/LOCAL REQUEST|private card/)
+ calls[0].resolve('github.com/example');await tick()
+ assert.deepEqual(ds.take('worker-b'),[])
+ assert.deepEqual(ds.take('worker-a'),['github.com/example'])
 })
-test('worker selection cannot reset the parent. Native non-zero exit markers count without isError',async()=>{
- const h=lab()
- h.user();await tick()
- h.emit('agent-preset/selected',{agentPreset:'standard'},h.child)
- h.emit('turn/end',{reason:{kind:'completed'}},h.child)
- assert.equal(h.calls[0].signal.aborted,false)
- for(const callId of ['c1','c2']){
-  h.emit('tool/call',{name:'bash',callId,arguments:'{"command":"exit 7"}'},h.child)
-  h.emit('tool/result',{message:{toolCallId:callId,isError:false,content:[{type:'text',text:'(no output)\n[exit code: 7]'}]}},h.child)
- }
- h.calls[0].resolve('[do] (intent) goal');await tick()
- assert.equal(h.calls[1].reason,'repeat-check')
- assert.equal(h.calls[1].payload.observation,'exit 7')
- h.calls[1].resolve('[do] (test) check');await tick()
- assert.deepEqual(h.take().map(x=>x.topic),['test','intent'])
- assert.deepEqual(h.take(),[])
+test('worker failure is surfaced without replay; different investigation still works',async()=>{
+ const {ask,calls,events}=harness()
+ await ask('broken')
+ calls[0].resolve('', 'failed');await tick()
+ assert.equal((await ask('broken')).state,'failed')
+ assert.equal(events.at(-1).status,'failed')
+ assert.equal(calls.length,1)
+ await ask('fresh');calls[1].resolve('ok')
 })
-test('one opening per wish across Goal creation, and no leakage into a claimed human turn',async()=>{
- const h=lab()
- h.user()
- h.emit('goal/change',{goal:{id:'g',phase:'active',revision:1,objective:'离线编辑器'}})
- await tick()
- h.calls[0].resolve('[do] (cache) old');await tick()
- assert.equal(h.calls.length,1)
- assert.deepEqual(h.take([{source:{kind:'user'}}]),[])
- assert.deepEqual(h.take(),[])
+test('stop or supersede cancels the pending child and invalidates late evidence',async()=>{
+ const {ask,ds,calls,row}=harness()
+ await ask('q')
+ ds.cancel(row)
+ assert.equal(calls[0].spec.signal.aborted,true)
+ calls[0].resolve('stale');await tick()
+ assert.deepEqual(ds.take('worker-a'),[])
 })
-test('discard late stage and worker results, never repeat a failed request on the clock',async()=>{
- const h=lab()
- h.user('继续')
- h.stage('整理')
- await tick()
- h.stage('交付')
- h.calls[0].resolve('[do] (old) stale');await tick()
- assert.deepEqual(h.take(),[])
- h.calls[1].resolve('bad envelope');await tick()
- assert.equal(h.logs.at(-1).status,'invalid-output')
- for(let i=0;i<50;i++)h.emit('step/end',{step:i})
- h.user('继续')
- h.stage('old worker',h.child)
- h.run('old');h.run('old');await tick()
- assert.equal(h.calls.length,2)
+test('modeling outputs are create-only, cannot escape or follow a linked asset folder',t=>{
+ const home=mkdtempSync(join(tmpdir(),'wish-asset-'))
+ t.after(()=>rmSync(home,{recursive:true,force:true}))
+ const id='f'.repeat(32),asset={name:'model.obj',content:'v 0 0 0'}
+ assert.equal(readFileSync(saveAsset(home,id,asset).path,'utf8'),asset.content)
+ for(const name of ['model.obj','../escape.obj','x.py','x.html'])assert.throws(()=>saveAsset(home,id,{...asset,name}))
+ const other='a'.repeat(32)
+ symlinkSync(home,join(home,'wish-assets-'+other))
+ assert.throws(()=>saveAsset(home,other,asset),/link/)
+ assert.throws(()=>saveAsset(home,id,{name:'data.gltf',content:'{"asset":{"version":"2.0"},"buffers":[{"uri":"../local"}]}'}))
 })

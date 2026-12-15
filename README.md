@@ -1,6 +1,8 @@
 # Poteto Wish Coding
 
-新建 DSH 会话时可选 **Wish PTC**。你直接和 Kimi 对话，原话直发。Flash 在后台补充需求和阶段建议。需要查证时另派只读 Scout，需要动手才派 GLM。有前序工作证据时才可交给 M4。任务通过 DSH 原生子会话执行，同话题可以接着做。[调度、提示词与权限](docs/AUTOPILOT.md#wish-ptc)
+新会话选择 **Wish PTC**，直接把一个或多个愿望发给 Kimi。它分派工单，GLM 负责实现和测试，Flash 按需并行查证并把证据给对应的 GLM。M4 负责长程纠偏或制作模型资产。请求完整验收时，使用原生 Goal，所有必要工单就绪后交 Codex Desktop 验收一次，由 Kimi 汇报结论和缺口。[调度、提示词与权限](docs/AUTOPILOT.md#wish-ptc)
+
+例如「给博客增加暗色模式，另外修复导出乱码。暗色主题先查 GitHub 上同类项目的实现。请建立 Goal，交付后整体验收。」后续可说「导出先停，暗色跟随系统」。
 
 默认关闭输入栏的旧 Options 面板和发送拦截。顾问时间线和「Wish 顾问」视图保留。
 

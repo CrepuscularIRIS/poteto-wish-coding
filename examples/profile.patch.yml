@@ -14,6 +14,7 @@
         scout: { provider: litellm, model: deepseek-v4.1-flash }
         recover: { provider: litellm, model: MiniMax-M4 }
         visual: { provider: litellm, model: MiniMax-M4 }
+        model: { provider: litellm, model: MiniMax-M4 }
     interpreter:
       provider: litellm
       model: deepseek-v4.1-flash

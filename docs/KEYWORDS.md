@@ -1,5 +1,9 @@
 # Poteto Wish Coding routing protocol
 
+In **Wish PTC**, Kimi routes wishes by topic. GLM owns implementation and requests DS evidence only for a concrete decision. M4 diagnoses drift or produces model assets. One whole-Goal Desktop acceptance precedes the final Kimi report. [Wish PTC roles](AUTOPILOT.md#wish-ptc)
+
+## Native PTC
+
 The signal is an observable condition. The keyword names the next action. The Worker stays on the selected DSH model throughout the task.
 
 | Keyword | Trigger | Owner and output |

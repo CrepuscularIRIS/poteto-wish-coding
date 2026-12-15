@@ -1,7 +1,7 @@
 {
   "id": "wish-ptc",
   "name": "Wish PTC",
-  "description": "Kimi 协调，GLM 实现，Flash 调研，M4 纠偏。直接发送原话。",
+  "description": "一个对话管理多个愿望。Kimi 派工，GLM 实现，DS 查证，M4 纠偏与建模，Codex 终验。",
   "order": 7,
   "plugins": [
     {
@@ -12,26 +12,8 @@
       }
     },
     {
-      "id": "agent-instructions",
-      "name": "@deepseek-ai/dsh-agent-instructions",
-      "config": {
-        "maxBytes": 65536
-      }
-    },
-    {
       "id": "time-context",
       "name": "@deepseek-ai/dsh-time-context"
-    },
-    {
-      "id": "tool-fs",
-      "name": "@deepseek-ai/dsh-tool-fs"
-    },
-    {
-      "id": "tool-fs-search",
-      "name": "@deepseek-ai/dsh-tool-fs-search",
-      "config": {
-        "sampleOverCapGlobResults": false
-      }
     },
     {
       "id": "command-goal",
@@ -44,13 +26,6 @@
     {
       "id": "tool-ask-user",
       "name": "@deepseek-ai/dsh-tool-ask-user"
-    },
-    {
-      "id": "tool-todo",
-      "name": "@deepseek-ai/dsh-tool-todo",
-      "config": {
-        "allowParallelInProgress": true
-      }
     },
     {
       "id": "compaction",
@@ -79,14 +54,6 @@
           }
         }
       ]
-    },
-    {
-      "id": "tool-executor-ptc",
-      "name": "@deepseek-ai/dsh-tool-executor-ptc"
-    },
-    {
-      "id": "present",
-      "name": "@deepseek-ai/dsh-tool-present"
     }
   ]
 }

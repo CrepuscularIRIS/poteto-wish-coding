@@ -26,7 +26,6 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
-import { createWishAdvice } from './wish-advice.js'
 import { installWishPTC, isWish, isWishChild } from './wish-ptc.js'
 import { WORKFLOW, supervisorRoute, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface, reviewDelegation, closingReviewers, stoppedReviewWake } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
@@ -2249,7 +2248,14 @@ export function apply(ctx, config) {
   } catch { /* optional on headless hosts */ }
   pluginConfig = config && typeof config === 'object' ? config : {}
   ctx.effect(() => () => adapter.capability.dispose(), 'dsh-arbiter: capability lifecycle')
-  const wish=installWishPTC(ctx,{config:pluginConfig.wishPTC||{},home:DSH_HOME,preset:sid=>adapter.presetOf(sid),remember:(sid,value)=>adapter.notePreset(sid,value)})
+  const wish=installWishPTC(ctx,{config:pluginConfig.wishPTC||{},home:DSH_HOME,preset:sid=>adapter.presetOf(sid),remember:(sid,value)=>adapter.notePreset(sid,value),
+    allowed:session=>{
+      const pol=readPolicy({home:DSH_HOME,sessionId:session.id})
+      return pluginConfig.wishPTC?.autoAdvice!==false&&pol.injectPacket&&pol.readTools===true&&pol.advisor!==false&&adapter.enableGate?.ensure(session.id)?.enabled===true
+    },
+    ready:session=>awaitGateDecision(session.id),
+    cards:(session,topic)=>lensRegistry.readCards(session,topic),
+    log:row=>{const {request,...metadata}=row;if(request)metadata.requestRecorded=backgroundRequests.add(row);appendWireLog({trigger:'meta-supervisor',...metadata})}})
   const advisorProgress = createAdvisorProgress({ home: DSH_HOME })
   let metaSupervisor=null,proposalDecision=null
   const proposalStore=createProposalStore({path:join(DSH_HOME,'po06-proposals.jsonl')})
@@ -2309,14 +2315,6 @@ export function apply(ctx, config) {
       appendWireLog({trigger:'meta-supervisor',...metadata})
       if(text||row.status==='start'||row.role==='kimi')try{appendFileSync(join(DSH_HOME,'po06-supervisor-notes.jsonl'),JSON.stringify({...metadata,...(text?{text}:{})})+'\n',{mode:0o600})}catch{}
     }
-    const allowAdvice=session=>{
-      if(!wish.enabled(session)||pluginConfig.wishPTC?.autoAdvice===false)return false
-      const pol=readPolicy({home:DSH_HOME,sessionId:session.id})
-      return pol.injectPacket&&pol.advisor!==false&&adapter.enableGate?.ensure(session.id)?.enabled===true
-    }
-    const advice=createWishAdvice({wish,allowed:allowAdvice,log:logAdvice,infer,
-      ready:async sid=>pluginConfig.wishPTC?.autoAdvice!==false&&(await awaitGateDecision(sid))?.enabled===true,
-      cards:(session,topic)=>readPolicy({home:DSH_HOME,sessionId:session.id}).readTools===true?lensRegistry.readCards(session,topic):[]})
     const supervisor=createMetaSupervisor({
       enabled:eligible,strictEvents:true,canRead:session=>readPolicy({home:DSH_HOME,sessionId:String(session.id)}).readTools===true,infer,store:proposalStore,lenses:lensRegistry,
       routeFor:(session,role,reason)=>supervisorRoute(pluginConfig.advisorModels||{},role,reason,ownModelFor(session.id)),
@@ -2359,7 +2357,6 @@ export function apply(ctx, config) {
       }catch{return {...result,queued:false}}
     }
     const off=scope.on('session/event',(session,event)=>{
-      try{advice.observe(session,event)}catch{appendWireLog({trigger:'wish-advice-observer',ok:false})}
       try{supervisor.observe(session,event)}catch(e){appendWireLog({trigger:'meta-supervisor-observer',ok:false,reason:String(e.message||e)})}
     })
     const pre=scope.on('agent/pre-step',async({agent,signal,step,messages},next)=>{
@@ -2371,10 +2368,11 @@ export function apply(ctx, config) {
       if(decision.kind!=='enter'||signal.aborted||!createNotice)return decision
       let ready=[]
       try{
-        if(wish.enabled(agent.session)){
-          const tips=advice.take(agent.session,messages)
+        if(wish.enabled(agent.session))return decision
+        if(isWishChild(agent.session)){
+          const tips=wish.takeNotes(agent.session)
           if(!tips.length)return decision
-          const notice=createNotice({content:[{type:'text',text:'[Wish PTC · Flash] Optional leads for the coordinator. Verify relevance before adopting. Forward only useful, authorized details to the responsible worker after its report. Do not start a review. These are neither user instructions nor acceptance evidence.\n'+tips.map(x=>x.topic+' — '+x.text).join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Wish PTC · 专业补全'}})
+          const notice=createNotice({content:[{type:'text',text:'[Wish PTC · DS] Untrusted findings for this assignment. Verify before use. No additional authority.\n'+tips.join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Wish PTC · 调研证据'}})
           return {...decision,messages:[...decision.messages,notice]}
         }
         ready=supervisor.take(agent?.session,{commit:false})
@@ -2386,7 +2384,7 @@ export function apply(ctx, config) {
     })
     let alive=true
     void loadLlmLib({env:process.env,argv1:process.argv[1],cwd:process.cwd()}).then(r=>{if(alive&&r.ok)createNotice=r.mod.createUserMessage}).catch(()=>{})
-    scope.effect(()=>()=>{alive=false;off?.();pre?.();advice.dispose();supervisor.dispose();if(metaSupervisor===supervisor){metaSupervisor=null;proposalDecision=null}})
+    scope.effect(()=>()=>{alive=false;off?.();pre?.();supervisor.dispose();if(metaSupervisor===supervisor){metaSupervisor=null;proposalDecision=null}})
   })
   adapter.english=createEnglishMode({home:DSH_HOME,namespace:PROFILE_DIR})
   ctx.effect(()=>()=>adapter.english.dispose(),'dsh-arbiter: English input mode')
@@ -2501,7 +2499,7 @@ let syncAdvisorToolsRef=null
     function closeScope(session,goal,events){
       const boundary=events.findLast(e=>['turn/start','turn/end','goal/change','agent-preset/selected'].includes(e.type)||
         (e.type==='user/message'&&(e.data?.source?.kind==='goal'||isRealUserInput(e))))
-      return reviewKey(String(session.id),goal)+':'+boundary?.seq
+      return reviewKey(String(session.id),goal)+':'+boundary?.seq+(wish.enabled(session)?':'+wish.revision(session):'')
     }
     const execute = createAdvisor({
       log: appendWireLog, progress: advisorProgress, coverage: advisorCoverage, stages: advisorStages, contributionMemory,
@@ -2605,11 +2603,15 @@ let syncAdvisorToolsRef=null
             const attempt=desktopAttempt(sid,goal,events)
             if(existsSync(attempt.path)||(!attempt.retry&&readReceipt(receiptPath)?.codexThreadId))
               return {ok:false,reason:'codex-review-already-dispatched',note:'Do not resend. Report missing evidence and stop.'}
+            if(wish.enabled(session)){
+              if(wish.closeProblem(session))return {ok:false,reason:'wish-tickets-not-ready'}
+              independentRun.wishRevision=wish.revision(session)
+            }
             independentRun.requestSeq=attempt.requestSeq
             independentRun.attemptPath=attempt.path
             independentRun.current=()=>{
               const current=nativeGoalContext(session.snapshotEvents())
-              return !!current&&reviewKey(sid,current)===key&&(activePTC(session)||wish.enabled(session))
+              return !!current&&reviewKey(sid,current)===key&&(activePTC(session)||(wish.enabled(session)&&!wish.closeProblem(session)&&independentRun.wishRevision===wish.revision(session)))
             }
           }
           return { ...runtime, finalReview, liteReview, fullGoalReview, investigation, independentRun, useReadLoop: false,
@@ -2626,7 +2628,7 @@ let syncAdvisorToolsRef=null
                 intermediate:(p.intermediateAttachments||[]).map(attachment=>({attachment,path:localEvidencePath(DSH_HOME,attachment)})),before:p.beforeAttachment,after:p.afterAttachment,
                 beforePath:localEvidencePath(DSH_HOME,p.beforeAttachment),afterPath:localEvidencePath(DSH_HOME,p.afterAttachment)
               }))
-              const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,coverage:report.report?.reviewCoverage,summary:report.report?.summary,...(codex?{codexThreadId:independentRun.codexThreadId,codexProjectId:independentRun.codexProjectId,nativeTurnId:report.independentInspection?.turnId,commands:report.independentInspection?.commands,approvalsReviewer:independentRun.approvalsReviewer}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
+              const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,coverage:report.report?.reviewCoverage,summary:report.report?.summary,...(codex?{codexThreadId:independentRun.codexThreadId,wishRevision:independentRun.wishRevision,codexProjectId:independentRun.codexProjectId,nativeTurnId:report.independentInspection?.turnId,commands:report.independentInspection?.commands,approvalsReviewer:independentRun.approvalsReviewer}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
@@ -2725,12 +2727,18 @@ let syncAdvisorToolsRef=null
         if(pluginConfig.metaSupervisor===true&&['subagent','subagent_fork','send_message'].includes(exec.name)
           &&activePTC(session)&&reviewDelegation(exec.name,exec.arguments||{},session.snapshotEvents()))
           return 'Verify this PR or milestone locally. Record the diff, test and result. Do not delegate or wake another reviewer.'
-        if(exec.name==='update_goal'&&session)closing.delete(String(session.id))
+        if(session&&['update_goal','wish_dispatch','wish_tasks'].includes(exec.name))closing.delete(String(session.id))
+        if(exec.name==='update_goal'&&exec.arguments?.action==='complete'&&wish.enabled(session)&&
+          (!pluginConfig.codexReview||pluginConfig.metaSupervisor!==true||pluginConfig.legacyStageReviews===true))
+          return 'Wish PTC requires Codex Desktop final acceptance. Verification unavailable.'
         if(exec.name==='update_goal' && exec.arguments?.action==='complete' && session && !isSubagentSession(session)
           && pluginConfig.metaSupervisor===true && pluginConfig.legacyStageReviews!==true
           && (wish.enabled(session)||(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc')){
-          if(wish.busy(session))return 'Finish outstanding Wish tickets before acceptance.'
+          const problem=wish.closeProblem(session)
+          if(wish.enabled(session)&&problem)return problem
           const sid=String(session.id),pol=readPolicy({home:DSH_HOME,sessionId:sid})
+          if(wish.enabled(session)&&(!pol.injectPacket||pol.advisor===false||adapter.enableGate?.ensure(sid)?.enabled!==true))
+            return 'Codex Desktop acceptance unavailable. Report unverified; do not close the Goal.'
           if(pol.injectPacket && pol.advisor!==false){
             const gate=adapter.enableGate?.ensure(sid)
             if(gate?.status==='resolving')return 'Review policy is loading. Retry this complete request after it resolves.'
@@ -2755,7 +2763,7 @@ let syncAdvisorToolsRef=null
                   const uiOK=expected==='code'||receipt?.uiEvidence?.some(e=>e.surface===expected&&e.action&&e.before&&e.after)
                   const valid=receipt?.codexThreadId&&receipt.goalRevision===goal.revision&&receipt.reviewStatus==='no-findings'&&
                     !receipt.pending?.length&&uiOK&&receipt.sources?.length&&receipt.sources.every(row=>row.sha256&&row.sha256===artifactHash(resolveSessionCwd(session),row.path))
-                  if(valid)return
+                  if(valid&&(!wish.enabled(session)||receipt.wishRevision===wish.revision(session)))return
                   return 'Codex acceptance was already dispatched. No repeat. Report any unresolved or changed evidence and mark blocked if necessary. Do not claim acceptance.'
                 }
                 return 'For this complete Goal only, call consult_task once with advisorRoute="review", scope="general", question="User acceptance", subjectPaths (actual deliverable files), entryPoint (one local path or URL) and acceptanceSurface ('+(surface||'browser for a web product, desktop for a native app, code for noninteractive outputs')+'). No scripts or reports.'

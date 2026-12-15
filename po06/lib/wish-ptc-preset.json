@@ -1,7 +1,7 @@
 {
   "id": "wish-ptc",
   "name": "Wish PTC",
-  "description": "一个对话管理多个愿望。Kimi 派工，GLM 集成，DS 开发与调查，M4 纠偏与建模，Codex 终验。",
+  "description": "一个愿望可并行派工。Kimi 协调，GLM 开发与集成，DS 开发与调查，M4 验证、纠偏与建模，Codex 终验。",
   "order": 7,
   "plugins": [
     {

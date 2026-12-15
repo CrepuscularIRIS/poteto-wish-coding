@@ -1,9 +1,36 @@
 // DSH spawn sessions inherit cwd. Scoped writers use native edit/write and
 // a read-only test sandbox. Unscoped writers retain the host shell exclusively.
-import {lstatSync,realpathSync} from 'node:fs'
-import {isAbsolute,relative,resolve,sep} from 'node:path'
+import {lstatSync,realpathSync,readFileSync} from 'node:fs'
+import {dirname,isAbsolute,relative,resolve,sep} from 'node:path'
 
 export const contains=(root,path)=>path===root||path.startsWith(root+sep)
+// A linked checkout must point back to a repository under the session cwd.
+// Check both ends of Git's registration without running project hooks.
+export function projectRoot(cwd,workspace){
+ const base=realpathSync(cwd)
+ if(!workspace||workspace===base)return base
+ if(typeof workspace!=='string'||!isAbsolute(workspace)||workspace!==realpathSync(workspace)||/[\x00-\x1f]/.test(workspace))throw Error('workspace must be a canonical absolute path')
+ if(contains(base,workspace)){
+  checkedPath(base,workspace)
+  if(!lstatSync(workspace).isDirectory())throw Error('workspace must be a directory')
+  return workspace
+ }
+ const read=path=>{
+  const stat=lstatSync(path,{throwIfNoEntry:false})
+  if(!stat?.isFile()||stat.size>8192||realpathSync(path)!==path)throw Error('workspace is not a registered Git worktree')
+  return readFileSync(path,'utf8').trim()
+ }
+ const pointer=resolve(workspace,'.git')
+ const link=read(pointer).match(/^gitdir: (.+)$/)
+ if(!link)throw Error('invalid worktree registration')
+ const admin=resolve(workspace,link[1])
+ const common=dirname(dirname(admin))
+ if(!contains(base,common)||!common.endsWith(sep+'.git')||dirname(admin)!==resolve(common,'worktrees')||
+    resolve(admin,read(resolve(admin,'commondir')))!==common||resolve(admin,read(resolve(admin,'gitdir')))!==pointer)
+  throw Error('workspace must be a registered worktree of a repository inside this session')
+ return workspace
+}
+
 export function checkedPath(cwd,value){
  if(!cwd||typeof value!=='string'||!value.trim()||/[\x00-\x1f\\*?]/.test(value)||value.split('/').includes('..')||value.startsWith('~'))throw Error('invalid writeRoot or file path')
  const base=realpathSync(cwd)

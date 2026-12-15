@@ -474,3 +474,147 @@ test('scoped tests run through host bash with a read-only project and fresh scra
  assert.equal(existsSync(join(h.home,'forbidden')),false)
  assert.equal(run('test ! -f /tmp/note').status,0)
 })
+
+test('one wish fans out before first activation returns and joins after successful siblings',async t=>{
+ const h=harness(t)
+ h.parent.session.header.cwd=h.home
+ let release
+ const gate=new Promise(resolve=>release=resolve)
+ h.api.startActivation=async spec=>{h.calls.push(spec);if(h.calls.length===1)await gate;return {}}
+ const b=h.load()
+ const items=[
+  {...job('core'),writeRoot:'src/core'},
+  {...job('store'),writeRoot:'src/store'},
+  {...job('ui','develop'),writeRoot:'web'},
+  job('facts','scout'),job('baseline','verify'),
+  {...job('join'),after:['core','store','ui','facts','baseline']}
+ ]
+ const batch=b.route({quote:'请修复本地保存',items})
+ await turn()
+ assert.equal(h.calls.length,5)
+ assert.equal(b.list().filter(x=>x.state==='queued').length,1)
+ assert.deepEqual(h.calls.map(x=>x.agentOptions.model),['glm-5.4[1m]','glm-5.4[1m]','deepseek-v4.1-flash','deepseek-v4.1-flash','MiniMax-M4'])
+ assert.ok(h.calls.every(x=>x.maxDepth===1&&x.parent===h.parent))
+ release()
+ const results=await batch
+ assert.equal(new Set(results.map(x=>x.ticket)).size,6)
+ for(const x of h.calls.slice(0,4))b.observe(end(x.childId,'result '+x.label))
+ assert.equal(h.calls.length,5)
+ const verifier=b.rows.get(results[4].ticket)
+ assert.equal(b.permit(verifier.childId,'wish_test'),true)
+ for(const name of ['write','edit','wish_asset','wish_issue','bash','subagent'])assert.equal(b.permit(verifier.childId,name),false)
+ verifier.testPassed=true
+ b.observe(end(verifier.childId,'verified'))
+ await turn()
+ assert.equal(h.calls.length,6)
+ assert.match(h.calls[5].prompt[0].text,/result core/)
+ assert.match(h.calls[5].prompt[0].text,/verified/)
+ b.observe(end(h.calls[5].childId))
+ assert.equal(b.closeProblem(),undefined)
+ const replay=await h.load().route({quote:'请修复本地保存',items})
+ assert.ok(replay.every(r=>r.reused))
+ assert.equal(h.calls.length,6)
+})
+test('failed tests and invalid dependency references cannot launch an integration',async t=>{
+ const h=harness(t),b=h.load()
+ const items=[job('checks','verify'),{...job('join'),after:['checks']}]
+ const result=await b.route({quote:'保存',items})
+ assert.equal(h.calls.length,1)
+ b.observe(end(h.calls[0].childId,'all good'))
+ assert.equal(b.rows.get(result[0].ticket).state,'blocked')
+ assert.equal(b.rows.get(result[1].ticket).state,'blocked')
+ assert.match(b.closeProblem(),/blocked/)
+ const bad=await b.route({items:[{...job('invalid'),after:['unknown']}]})
+ assert.match(bad[0].error,/after/)
+ assert.equal(h.calls.length,1)
+})
+test('same quote, separate topics and versions are independent; exact replay still reuses',async t=>{
+ const h=harness(t),b=h.load()
+ const item=(topic,role='scout')=>({...job(topic,role),quote:'保存'})
+ const [one,two]=await b.route({items:[item('p1'),item('p2')]})
+ assert.notEqual(one.ticket,two.ticket)
+ h.calls.slice().forEach(x=>b.observe(end(x.childId)))
+ const build=await b.submit(item('game','build'))
+ b.observe(end(h.calls.at(-1).childId,'16 screenshots'))
+ const review={...item('screens','visual'),evidence:build.ticket}
+ await b.submit(review)
+ b.observe(end(h.calls.at(-1).childId))
+ assert.equal((await b.submit(review)).reused,true)
+ const next=await b.submit({...item('game','build'),stage:'p2'})
+ assert.equal(next.state,'running')
+ assert.equal(next.ticket,build.ticket)
+ b.observe(end(b.rows.get(build.ticket).childId,'28 screenshots'))
+ const current=await b.submit(review)
+ assert.equal(current.state,'running')
+ assert.match(h.messages.at(-1)[2][0].text,/28 screenshots/)
+ assert.ok(!h.messages.at(-1)[2][0].text.includes('16 screenshots'))
+ assert.equal((await b.submit(review)).reused,true)
+})
+test('worktree binding verifies both Git pointers and enforces absolute file ownership',async t=>{
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const h=harness(t),b=h.load()
+ const main=h.parent.session.header.cwd=join(h.home,'main')
+ const project=join(h.home,'linked'),admin=join(main,'repo/.git/worktrees/linked')
+ mkdirSync(admin,{recursive:true});mkdirSync(project)
+ writeFileSync(join(project,'.git'),'gitdir: '+admin+'\n')
+ writeFileSync(join(admin,'commondir'),'../..\n')
+ writeFileSync(join(admin,'gitdir'),join(project,'.git')+'\n')
+ const [one,two]=await b.route({quote:'保存',workspace:project,items:[
+  {...job('module'),writeRoot:'src'},
+  {...job('ui','develop'),writeRoot:'web'}
+ ]})
+ assert.equal(one.state,'running')
+ assert.equal(two.state,'running')
+ const child=h.calls[0].childId
+ assert.equal(b.permit(child,'edit',{file_path:'src/file'}),false)
+ assert.equal(b.permit(child,'edit',{file_path:join(main,'src/file')}),false)
+ assert.equal(b.permit(child,'edit',{file_path:join(project,'src/file')}),true)
+ assert.equal(b.permit(child,'edit',{file_path:join(project,'web/file')}),false)
+ const verifier=b.issue(b.rows.get(one.ticket),{reason:'reproduce',evidence:'failed check'})
+ assert.equal(b.rows.get(verifier.ticket).workspace,project)
+ writeFileSync(join(admin,'gitdir'),join(main,'.git'))
+ assert.equal(b.permit(child,'edit',{file_path:join(project,'src/file')}),false)
+ assert.throws(()=>b.dispatch({...job('bad'),workspace:project,writeRoot:'src'}),/worktree/)
+})
+test('a solo cross-module build concurrently collects local DS evidence, simple changes stay solo',async t=>{
+ for(const focus of ['architecture','comments']){
+  const h=harness(t),b=h.load()
+  h.api.startActivation=async spec=>{h.calls.push(spec);return {result:Promise.resolve({stopReason:'completed',output:[{type:'text',text:'contract.js:1'}]})}}
+  await b.route({items:[{...job('work'),focus}]})
+  await turn()
+  if(focus==='architecture'){
+   assert.equal(h.calls.length,2)
+   assert.equal(h.calls[1].agentOptions.model,'deepseek-v4.1-flash')
+   assert.deepEqual(b.takeNotes(h.calls[0].childId),['contract.js:1'])
+  }else assert.equal(h.calls.length,1)
+ }
+})
+test('a stale verification cannot cover a later revision of an upstream task',async t=>{
+ const h=harness(t),b=h.load()
+ const items=[job('core'),{...job('verify','verify'),after:['core']}]
+ const [a,c]=await b.route({quote:'保存',items})
+ b.observe(end(b.rows.get(a.ticket).childId))
+ await turn()
+ const check=b.rows.get(c.ticket)
+ check.testPassed=true
+ b.observe(end(check.childId,'checked'))
+ assert.equal(b.closeProblem(),undefined)
+ items[0].stage='p2'
+ await b.submit({...items[0],quote:'保存'})
+ b.observe(end(b.rows.get(a.ticket).childId))
+ assert.match(b.closeProblem(),/changed/)
+ const [,updated]=await b.route({quote:'保存',items})
+ assert.equal(updated.state,'running')
+})
+test('replaying a superseded milestone cannot return the latest report or release its dependents',async t=>{
+ const h=harness(t),b=h.load(),core={...job('core'),stage:'p1'}
+ await b.submit({...core,quote:'保存'})
+ b.observe(end(h.calls[0].childId,'first'))
+ await b.submit({...core,quote:'保存',stage:'p2'})
+ b.observe(end(h.calls[0].childId,'second'))
+ const [old,dependent]=await b.route({quote:'保存',items:[core,{...job('join'),after:['core']}]})
+ assert.equal(old.superseded,true)
+ assert.equal(old.report,undefined)
+ assert.match(dependent.error,/after/)
+ assert.equal(h.calls.length,1)
+})

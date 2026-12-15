@@ -4776,7 +4776,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       return h('div',{'data-po06':'wish-tickets'},...tickets.map((row,i)=>h('details',{key:row.topic+':'+i,
         style:{padding:'9px 0',borderBottom:'1px solid var(--po06-border,rgba(128,128,128,.2))',overflowWrap:'anywhere'}},
         h('summary',{style:{cursor:'pointer'}},h('strong',{style:{color:T('acc')}},taskLabel(row.state)),' · ',row.task||row.topic),
-        h('p',{style:S.muted},[row.model,row.role,row.topic,row.writeRoot,row.reason].filter(Boolean).join(' · ')),
+        h('p',{style:S.muted},[row.model,row.role,row.topic,row.stage,row.workspace,row.writeRoot,row.after?.length?'← '+row.after.join(', '):'',row.reason].filter(Boolean).join(' · ')),
         row.report?h('div',{style:{whiteSpace:'pre-wrap'}},row.report):null,
         ...(row.research||[]).map((q,j)=>h('details',{key:j,style:{marginTop:9}},
           h('summary',{style:{cursor:'pointer'}},q.model,' · ',q.state==='ready'&&q.taken?L('执行者已领取','Delivered'):taskLabel(q.state),' · ',q.question),

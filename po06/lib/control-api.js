@@ -282,7 +282,7 @@ function readTextSafe(path) {
  *                         宿主就不知道政策变了。返回值原样带回给界面（诊断用）。
  * @param opts.now         注入时钟（测试用）
  */
-export function createControlHandler({ home, stateDir, ledgerPath, version = null, resolveEfforts = null, sessionModel = null, capabilityProbe = null, workingText = null, workingTextInfo = null, listModels = async () => ({ models: [], problems: [] }), listTools = null, toolState = null, now = () => Date.now(), help = {}, interpret = null, setPacket = null, progress = null, advisorProgress = null, rollbackPacket = null, getPacket = null, getInjection = null, getNotice = null, clearNotice = null, clearNotices = null, getPreset = null, inspectPreset = null, presetDismissed = null, getPresetPending = null, getPresetAt = null, clearPresetPending = null, sessionFirstSeen = null, getPresets = null, onSettingsWritten = null, gateSummary = null, registeredCommands = null, advisorStageStatus = null, capabilityStatus = null, inferenceStatus = null, inferenceList = null, inferenceGet = null, inferenceCancel = null,englishStatus=null,englishGet=null,optimizerStatus=null,advisorDelivery=null,proposals=null,proposalDecision=null,collaborationRuns=null,backgroundRequest=null,lensList=null,lensSearch=null,lensCards=null,lensImport=null,lensBind=null } = {}) {
+export function createControlHandler({ home, stateDir, ledgerPath, version = null, resolveEfforts = null, sessionModel = null, capabilityProbe = null, workingText = null, workingTextInfo = null, listModels = async () => ({ models: [], problems: [] }), listTools = null, toolState = null, now = () => Date.now(), help = {}, interpret = null, setPacket = null, progress = null, advisorProgress = null, rollbackPacket = null, getPacket = null, getInjection = null, getNotice = null, clearNotice = null, clearNotices = null, getPreset = null, inspectPreset = null, presetDismissed = null, getPresetPending = null, getPresetAt = null, clearPresetPending = null, sessionFirstSeen = null, getPresets = null, onSettingsWritten = null, gateSummary = null, registeredCommands = null, advisorStageStatus = null, capabilityStatus = null, inferenceStatus = null, inferenceList = null, inferenceGet = null, inferenceCancel = null,englishStatus=null,englishGet=null,optimizerStatus=null,advisorDelivery=null,proposals=null,proposalDecision=null,collaborationRuns=null,wishTickets=null,backgroundRequest=null,lensList=null,lensSearch=null,lensCards=null,lensImport=null,lensBind=null } = {}) {
   const H = String(home)
   const cfgPath = join(H, 'po06.json')
   const ledger = ledgerPath || join(H, 'po06-wire.jsonl')
@@ -644,7 +644,8 @@ try { m = (typeof sessionModel === 'function') ? await sessionModel(sid) : null 
       if(method==='GET'&&path===API_PREFIX+'/collaboration-runs'){
         const sid=String(query.get('session')||'').trim()
         if(!/^[A-Za-z0-9._:@-]{1,240}$/.test(sid))return send(400,{ok:false,reason:'session-required'})
-        return send(200,{ok:true,runs:typeof collaborationRuns==='function'?collaborationRuns(sid):[]})
+        const tickets=query.get('view')==='tickets'?wishTickets?.(sid):undefined
+        return send(200,{ok:true,tickets,runs:typeof collaborationRuns==='function'?collaborationRuns(sid):[]})
       }
       if(method==='GET'&&path===API_PREFIX+'/advisor-request'){
         const sid=String(query.get('session')||'').trim(),run=String(query.get('run')||'').trim()

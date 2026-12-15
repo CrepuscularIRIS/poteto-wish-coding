@@ -262,3 +262,62 @@ test('an assigned lookup must be delivered before GLM can finish, even on an opt
   assert.equal(!!h.load().closeProblem(),!success,mode)
  }
 })
+
+test('Poteto source index keeps 22 entries and both supplements, selected by task',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const catalog=JSON.parse(readFileSync(new URL('../lib/poteto.json',import.meta.url)))
+ assert.deepEqual(Object.keys(catalog).sort(),[...Array.from({length:22},(_,i)=>String(i+1)),'13+','16+'].sort())
+ for(const item of Object.values(catalog)){
+  assert.ok(item.source.startsWith('https://'))
+  assert.ok(rolePrompt(item.role,item.focus).includes(item.quote),item.quote)
+ }
+ assert.match(rolePrompt('router'),/ask_user_question/)
+ assert.doesNotMatch(rolePrompt('router'),/delete half|property test/)
+ assert.doesNotMatch(rolePrompt('build','performance'),/delete half/)
+ assert.doesNotMatch(rolePrompt('scout','github'),/copy this post/)
+})
+
+test('a real answer resumes just its blocked topic once, including replies after a timed wait',async t=>{
+ for(const delayed of [true,false]){
+  const h=harness(t),b=h.load(),a=await b.submit(job('save'))
+  b.observe({...end(h.calls[0].childId,'BLOCKED: 保存格式？'),seq:2})
+  const call={type:'tool/call',seq:3,data:{name:'ask_user_question',callId:'q',arguments:JSON.stringify({questions:[{id:'save',question:'保存格式？'}]})}}
+  const reply=selected=>[{type:'text',text:JSON.stringify({answers:[{id:'save',selected}]})}]
+  const answer=selected=>delayed?{type:'user/message',seq:5,data:{source:{kind:'user-question-reply',callId:'q',outcome:'answered'},content:reply(selected)}}:
+   {type:'tool/result',seq:4,data:{message:{toolCallId:'q',content:reply(selected)}}}
+  h.events.push(call,answer([]))
+  await assert.rejects(b.submit(job('save')),/No decision/)
+  h.events.pop();h.events.push(answer(['CSV']))
+  const result=await b.submit(job('save'))
+  assert.equal(result.ticket,a.ticket)
+  assert.equal(result.state,'running')
+  assert.match(JSON.stringify(h.messages),/CSV/)
+  assert.equal(h.messages.length,1)
+  assert.ok((await b.submit(job('save'))).reused)
+  assert.equal(h.messages.length,1)
+  assert.doesNotMatch(JSON.stringify(b.panel()),/callId|controller/)
+  assert.equal(b.panel()[0].topic,'save')
+ }
+})
+
+test('native pending card gates its topic and Goal only, including an early dispatch',async t=>{
+ const h=harness(t),b=h.load()
+ h.events.push({type:'tool/call',seq:2,data:{name:'ask_user_question',callId:'qa',arguments:JSON.stringify({questions:[{id:'save'}]})}},
+  {type:'tool/result',seq:3,data:{message:{toolCallId:'qa',content:[{type:'text',text:'{"pending":true}'}]}}})
+ assert.throws(()=>b.dispatch(job('save')),/No decision/)
+ assert.match(b.closeProblem(),/pending/)
+ assert.equal(h.calls.length,0)
+ await b.submit(job('other','scout'))
+ assert.equal(h.calls.length,1)
+})
+
+test('late decisions use the originating request even when another wish arrived',async t=>{
+ const h=harness(t),b=h.load()
+ h.events.push({type:'tool/call',seq:2,data:{name:'ask_user_question',callId:'q1',arguments:{questions:[{id:'save'}]}}},
+  {type:'user/message',seq:3,data:{source:{kind:'user'},content:'另一个独立的需求'}},
+  {type:'user/message',seq:4,data:{source:{kind:'user-question-reply',callId:'q1',outcome:'answered'},
+    content:JSON.stringify({answers:[{id:'save',custom:'TSV'}]})}})
+ const a=await b.submit(job('save'))
+ assert.match(b.rows.get(a.ticket).request,/请修复本地保存.*TSV/s)
+ assert.doesNotMatch(b.rows.get(a.ticket).request,/独立的需求/)
+})

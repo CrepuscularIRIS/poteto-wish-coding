@@ -25,7 +25,8 @@
     },
     {
       "id": "tool-ask-user",
-      "name": "@deepseek-ai/dsh-tool-ask-user"
+      "name": "@deepseek-ai/dsh-tool-ask-user",
+      "config": { "mode": "timed", "timeout": 5 }
     },
     {
       "id": "compaction",

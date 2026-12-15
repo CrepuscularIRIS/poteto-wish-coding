@@ -1,29 +1,25 @@
-# Poteto Wish Coding
+# Poteto Wish Coding · Wish PTC
 
-新会话选择 **Wish PTC**，直接把一个或多个愿望发给 Kimi。它分派工单，GLM 负责实现和测试，Flash 按需并行查证并把证据给对应的 GLM。M4 负责长程纠偏或制作模型资产。请求完整验收时，使用原生 Goal，所有必要工单就绪后交 Codex Desktop 验收一次，由 Kimi 汇报结论和缺口。[调度、提示词与权限](docs/AUTOPILOT.md#wish-ptc)
+在 DSH 里，直接和 Kimi 聊天。你可以一次交代几件事，随时补充、暂停其中一件，或只讨论想法。Kimi 负责跟进和汇报，开发、调查和验收各自保留独立记录。
 
-例如「给博客增加暗色模式，另外修复导出乱码。暗色主题先查 GitHub 上同类项目的实现。请建立 Goal，交付后整体验收。」后续可说「导出先停，暗色跟随系统」。
+> 给博客加暗色模式，再修一下 CSV 导出乱码。先看看公开主题库，别换现有依赖。导出字段要改的话先问我。
 
-默认关闭输入栏的旧 Options 面板和发送拦截。顾问时间线和「Wish 顾问」视图保留。
+Kimi 会把暗色模式和导出分开处理。DS 可以一边查主题库，GLM 一边核对现有实现。影响选择的偏好会出现在 DSH 原生问题卡片里。五秒后仍可回答，未回答的事项保留等待状态。打开对话顶部或右侧的 **愿望进展** 查看任务和证据。
 
-## 常规 PTC
-
-在 DSH 的 **PTC Mode** 里，用自己的话描述想要的结果。Wish 保留原话，另列可能漏掉的要求。主模型负责实现和测试，只在需要查事实、排错、打磨成品或独立验收时请顾问介入。
-
-| 遇到什么情况 | 谁来做 |
+| 角色 | 负责的工作 |
 | --- | --- |
-| 目标含糊，或缺少会影响结果的条件 | DS 补充需求。能查到的背景先查，偏好和授权才问用户。 |
-| 需求已清楚 | GLM 读代码、做原型、实现并验证。 |
-| 多项计划进入新事项、某项事实会改变方案，或同一检查重复失败 | DS 异步查出处，或建议一个能区分原因的小测试。 |
-| 跨模块、多阶段 Goal，或实验推翻了原计划 | K3.1 Pro 给出里程碑，纠偏可单独指定 M4。 |
-| 已有可查看的页面或渲染图，需要打磨 | M4 对当前预览提出一项可前后比较的修改。 |
-| 普通审查、TODO 完成、阶段交接、Goal 续轮 | GLM 本地检查变更、运行相关测试并记录结果。插件拦截常规审查子代理的派发和唤醒。 |
-| PTC 主会话请求关闭整个 Goal | Codex Desktop 在对应项目打开 GPT-6.3 Astra Medium 验收会话。只发一条自然语言委托。Astra 自行查验，网页和原生应用分别需要对应工具的交互证据。 |
+| K3.1 Pro | 对话、拆分愿望、转交用户决定、汇总结果。不读终端或仓库。 |
+| GLM 5.4 | 计划、实现、验证和修复。共享目录一次只启用一个写入者。 |
+| DeepSeek Flash | 只读查证、查 GitHub、补专业盲点。开发中的查证直接给对应的 GLM。 |
+| MiniMax M4 | 依据证据分析长程偏离，或在指定目录新建模型资产。 |
+| Codex Desktop | 整个 Goal 就绪后独立验收一次，再由 Kimi 汇报。普通聊天和中间阶段不发起验收。 |
 
-配置 Codex Desktop 后，同一会话的同一 Goal 自动委托至多一次。暂停、改版、返工都不自动再发。缺少证据时保留未验证状态。
+## 安装与升级
 
-## 安装
+1. 使用 Node.js 22 或更新版本，在仓库根目录运行 `npm pack --ignore-scripts`。用 DSH Desktop 安装生成的包并启用 bundle。沿用原插件标识，升级时仅保留一个加载项。
+2. 按 [配置示例](examples/profile.patch.yml) 匹配已有的模型、供应商与本机 Codex Desktop。已有 profile 指定了默认模式时，将 `agent-preset-registry` 的 `default` 设为 `wish-ptc`。模型凭据由宿主管理。
+3. 重载后新开会话，确认模式为 **Wish PTC**。普通 PTC 仍可手动选择。默认关闭旧版发送增强、Options 和旧 PTC 监督工作流。没有 Desktop 或验收证据不足时，Goal 不会被标成通过。
 
-克隆仓库，用 Node.js 22 或更新版本运行 `npm pack --ignore-scripts`。在 DSH Desktop 安装输出的 `.tgz`，启用 bundle，在首条消息前选择 Wish PTC 或 PTC。模型名称可在 profile 中替换。打开「Wish 顾问」可查看调用原因、回复和使用的预览。[模型配置示例](examples/profile.patch.yml)
+运行 `npm test` 和 `npm run pack:check` 检查插件与发布内容。
 
-本模板由 CrepuscularIRIS 独立维护，开发方法参考 Lauren（@poteto）的公开帖子和 Leo 的整理。运行 `npm test` 验证插件。[方法来源与工具权限](docs/AUTOPILOT.md) · [触发条件](docs/KEYWORDS.md) · [许可证](LICENSE)
+[提示词索引](docs/KEYWORDS.md) · [流程与权限](docs/AUTOPILOT.md) · [SuperAgent 来源](THIRD_PARTY_NOTICES.md) · [许可证](LICENSE)

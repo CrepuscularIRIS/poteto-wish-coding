@@ -1,10 +1,14 @@
 # Example override for the existing dsh-wish-specializer loader entry.
 # Add or merge this patch into your profile cordis.patch.yml; do not insert a duplicate.
 # Replace model IDs and providers with models already configured in your DSH.
+- id: agent-preset-registry
+  config:
+    default: wish-ptc
 - id: dsh-wish-specializer
   name: "@dsh-external/dsh-wish-specializer"
   config:
     metaSupervisor: true
+    legacyPTC: false
     # Wish PTC uses independent native sessions. These slots never select an interpreter.
     wishPTC:
       autoAdvice: true
@@ -15,29 +19,6 @@
         recover: { provider: litellm, model: MiniMax-M4 }
         visual: { provider: litellm, model: MiniMax-M4 }
         model: { provider: litellm, model: MiniMax-M4 }
-    interpreter:
-      provider: litellm
-      model: deepseek-v4.1-flash
-    advisorModels:
-      advisor:
-        provider: litellm
-        model: deepseek-v4.1-flash
-        reasoningEffort: high
-      # Optional. Omit to reuse investigate for recovery.
-      recover: { provider: litellm, model: MiniMax-M4 }
-      worker:
-        provider: litellm
-        model: 'glm-5.4[1m]'
-        reasoningEffort: high
-      investigate:
-        provider: litellm
-        model: k3.1-pro
-        reasoningEffort: high
-      polish:
-        provider: litellm
-        model: MiniMax-M4
-      # Without codexReview, configure advisorModels.review for native DSH reviews.
-
     codexReview:
       binary: /usr/lib/chatgpt/resources/codex
       model: gpt-6.3-astra
@@ -45,9 +26,3 @@
       # Optional, only for new acceptance chats. Omit for Desktop defaults.
       approvalMode: approve-for-me
       # Only a whole-Goal close can request Desktop review.
-
-    # Optional: only enable the narrow recovery adapter for a model with this known behavior.
-    # workerRecovery: {provider: litellm, model: "glm-5.4[1m]"}
-
-    # Optional Linux UI acceptance for DSH only when codexReview is absent. Pin a trusted executable and its release SHA256.
-    # acceptanceUI: {binary: /absolute/path/to/computer-use-linux, sha256: "<64 hex digits>"}

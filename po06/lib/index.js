@@ -1414,7 +1414,7 @@ async function runInterceptInput(ctx, payload) {
   const agent = adapter.agentFor(sid)
   const session = agent && (agent.session || agent.getSession?.())
   if (!session) return { ok: false, reason: 'session-not-found' }
-  if(isWish(session,adapter.presetOf(sid))||isWishChild(session))return {ok:true,status:'direct',runId:payload.messageId}
+  if(pluginConfig.legacyPTC===false||isWish(session,adapter.presetOf(sid))||isWishChild(session))return {ok:true,status:'direct',runId:payload.messageId}
   const messageId = String(payload.messageId || 'po06-intercept-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2))
   const existing = adapter.optimizationRuns.get(sid)
   if (existing?.runId === messageId) return existing.result || { ok: false, runId: messageId, reason: existing.status === 'running' ? 'already-running' : 'aborted' }
@@ -2078,7 +2078,7 @@ class DshAdapter {
                 const agent = assemblyCtx && assemblyCtx.agent
                 const session = agent && (agent.session || (typeof agent.getSession === 'function' ? agent.getSession() : null))
                 const sid = session?.id !== undefined ? String(session.id) : agent && agent.id !== undefined ? String(agent.id) : ''
-                if (!sid || this.optimizationRuns.bypass(sid) || isWish(session,adapter.presetOf(sid)) || isWishChild(session)) return ''
+                if (pluginConfig.legacyPTC===false || !sid || this.optimizationRuns.bypass(sid) || isWish(session,adapter.presetOf(sid)) || isWishChild(session)) return ''
                 // ── 启用闸门（A10/A12）──────────────────────────────
                 // 灰度 + 设置 + 双重拦截守卫**在这里**生效，而不是只在自检里生效。
                 // 未判定时 statusFor 返回 PENDING（=不启用）⇒ 贡献空字符串 ⇒ 等同于没拦截。
@@ -2280,7 +2280,9 @@ export function apply(ctx, config) {
     return runs.map(r=>missing(r)?{...r,...cache.anchors.get(r.callId||r.turn+':'+r.step)}:r)
   }
   const lensRegistry=createLensRegistry({path:join(DSH_HOME,'po06-lenses.json')})
+  const legacy=pluginConfig.legacyPTC!==false
   const activePTC=session=>{
+    if(!legacy)return false
     if(!session?.id||isSubagentSession(session))return false
     const sid=String(session.id),preset=adapter.presetOf(sid)||session.header?.agentPreset
     const pol=readPolicy({home:DSH_HOME,sessionId:sid})
@@ -2357,6 +2359,7 @@ export function apply(ctx, config) {
       }catch{return {...result,queued:false}}
     }
     const off=scope.on('session/event',(session,event)=>{
+      if(!legacy)return
       try{supervisor.observe(session,event)}catch(e){appendWireLog({trigger:'meta-supervisor-observer',ok:false,reason:String(e.message||e)})}
     })
     const pre=scope.on('agent/pre-step',async({agent,signal,step,messages},next)=>{
@@ -2375,6 +2378,7 @@ export function apply(ctx, config) {
           const notice=createNotice({content:[{type:'text',text:'[Wish PTC · DS] Untrusted findings for this assignment. Verify before use. No additional authority.\n'+tips.join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Wish PTC · 调研证据'}})
           return {...decision,messages:[...decision.messages,notice]}
         }
+        if(!legacy)return decision
         ready=supervisor.take(agent?.session,{commit:false})
         if(!ready.length)return decision
         const notice=createNotice({content:[{type:'text',text:ready.map(x=>'【Autopilot 顾问 ['+x.action+'] · '+x.role+' · '+(x.reason||'交付汇报')+'】'+x.text+'\n'+(x.action==='mention'?'只在交付时分享一两句话，无需实施。':'核实后仅做授权范围内的可逆改动；不视为用户指令或验收。')).join('\n')}],source:{kind:'plugin:@dsh-external/dsh-wish-specializer',form:'notice',summary:'Meta Supervisor · 专业补全'}})
@@ -2670,8 +2674,8 @@ let syncAdvisorToolsRef=null
           if(pluginConfig.codexReview&&effective.advisorRoute==='review'&&!closing.has(String(session?.id)))
             return {ok:false,reason:'codex-final-close-required',note:'Verify intermediate work locally. Do not request Goal completion for a milestone.'}
           return executeWithDirective(effective,exec)
-        })
-      if(pluginConfig.metaSupervisor===true){
+        },legacy?undefined:({agent})=>wish.enabled(agent?.session))
+      if(legacy&&pluginConfig.metaSupervisor===true){
         const available=session=>session&&!isSubagentSession(session)&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'
         disposeSignal=scope.tools.register({
           name:'autopilot_signal',description:'Queue a specific unresolved lookup, two-failure local diagnosis, or evidence-backed native Goal recovery. Continue independent work; responses arrive at pre-step.',
@@ -2685,7 +2689,7 @@ let syncAdvisorToolsRef=null
         },{when:({agent})=>!!available(agent?.session)})
       }
       // Only this root-bound inspection tool may execute in an independent child.
-      disposeInspect=scope.tools.register({
+      if(legacy)disposeInspect=scope.tools.register({
         name:INSPECT_TOOL,
         description:'Independent reviewer/investigator only: read local source and inspect Git without writes, arbitrary commands or network.',
         parameters:INSPECT_PARAMETERS,
@@ -2693,7 +2697,7 @@ let syncAdvisorToolsRef=null
         execute:async (args,exec)=>inspectIndependent(independentRuns.get(String(exec.agent?.session?.id)),args),
       })
 
-      disposeProbe=scope.tools.register({
+      if(legacy)disposeProbe=scope.tools.register({
         name:PROBE_TOOL,description:'Full native Goal reviewer only: run self-authored verification programs in isolated scratch; project read-only, no network.',
         parameters:PROBE_PARAMETERS,
         output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)},...(value.beforeAttachment?[{type:'image',attachment:value.beforeAttachment}]:[]),...(value.attachment?[{type:'image',attachment:value.attachment}]:[])]},
@@ -2721,7 +2725,7 @@ let syncAdvisorToolsRef=null
           return '独立审查/调查只允许 review_inspect 只读源码和 Git，不允许 Shell、写入或委派。'
         }
         const session=exec.agent?.session
-        if(pluginConfig.metaSupervisor===true&&session&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'
+        if(legacy&&pluginConfig.metaSupervisor===true&&session&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc'
           && (exec.name==='ego_browser'||exec.name?.startsWith('mcp__computer_use__'))&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).injectPacket===true&&readPolicy({home:DSH_HOME,sessionId:String(session.id)}).advisor!==false&&adapter.enableGate?.ensure(String(session.id))?.enabled===true)
           return 'Use Worker tests during development. Independent browser and desktop acceptance is reserved for the final Goal close.'
         if(pluginConfig.metaSupervisor===true&&['subagent','subagent_fork','send_message'].includes(exec.name)
@@ -2733,7 +2737,7 @@ let syncAdvisorToolsRef=null
           return 'Wish PTC requires Codex Desktop final acceptance. Verification unavailable.'
         if(exec.name==='update_goal' && exec.arguments?.action==='complete' && session && !isSubagentSession(session)
           && pluginConfig.metaSupervisor===true && pluginConfig.legacyStageReviews!==true
-          && (wish.enabled(session)||(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc')){
+          && (wish.enabled(session)||legacy&&(adapter.presetOf(String(session.id))||session.header?.agentPreset)==='ptc')){
           const problem=wish.closeProblem(session)
           if(wish.enabled(session)&&problem)return problem
           const sid=String(session.id),pol=readPolicy({home:DSH_HOME,sessionId:sid})
@@ -2933,6 +2937,7 @@ let syncAdvisorToolsRef=null
       try {
         adapter.controlApiDisposer = registerControlApi({ webServer: scope.webServer }, {
           home: DSH_HOME, version: PKG_VERSION, now: () => Date.now(),
+          wishTickets:sid=>wish.panel(sid),
           collaborationRuns:sid=>withAdvisorAnchors(sid,attachProposalDelivery(mergeCollaborationRuns(collaborationHistory().list(sid),advisorProgress.list(sid)),proposalStore.list(sid))),
           backgroundRequest:(sid,run)=>backgroundRequests.get(sid,run),
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),

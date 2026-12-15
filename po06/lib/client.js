@@ -4768,6 +4768,39 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       return ({'sent-to-worker':L('已排入 Worker 上下文','Queued for Worker'),expired:L('已过期 · 未注入','Expired · not delivered'),pending:L('待处理','Pending'),summarized:L('已汇总','Summarized'),accepted:L('用户已采纳','Accepted by user'),rejected:L('用户已否决','Rejected by user'),'review-lead':L('留给 Reviewer 终审','For Reviewer review')})[status]||L('注入状态未记录','Delivery not recorded')
     }
     // Native right-sidebar & conversation view; polling only while mounted.
+    function taskLabel(state){
+      const zh={queued:'排队中',running:'进行中',ready:'已返回',blocked:'受阻',failed:'失败',stopped:'已停止',cancelled:'已取消',busy:'查证中',limit:'已达上限'}
+      return state?L(zh[state]||state,({ready:'Returned',blocked:'Blocked',queued:'Queued',running:'In progress'})[state]||state):L('等待结果','Waiting')
+    }
+    function TicketList({tickets}){
+      return h('div',{'data-po06':'wish-tickets'},...tickets.map((row,i)=>h('details',{key:row.topic+':'+i,
+        style:{padding:'9px 0',borderBottom:'1px solid var(--po06-border,rgba(128,128,128,.2))',overflowWrap:'anywhere'}},
+        h('summary',{style:{cursor:'pointer'}},h('strong',{style:{color:T('acc')}},taskLabel(row.state)),' · ',row.task||row.topic),
+        h('p',{style:S.muted},[row.model,row.topic].filter(Boolean).join(' · ')),
+        row.report?h('div',{style:{whiteSpace:'pre-wrap'}},row.report):null,
+        ...(row.research||[]).map((q,j)=>h('details',{key:j,style:{marginTop:9}},
+          h('summary',{style:{cursor:'pointer'}},q.model,' · ',q.state==='ready'&&q.taken?L('执行者已领取','Delivered'):taskLabel(q.state),' · ',q.question),
+          h('div',{style:{whiteSpace:'pre-wrap'}},q.text)))) ))
+    }
+    function WishToolRow({action,...props}){
+      useLocaleLive();useThemeLive()
+      const partial=typeof props.useToolCallArgumentsPartial==='function'?props.useToolCallArgumentsPartial():''
+      const args=advisorArgsOf(props,partial)||{}
+      const result=props.phase==='result'?advisorValueOf(props.block):null
+      const label={wish_dispatch:L('分配任务','Assign work'),wish_tasks:L('任务进展','Progress'),wish_asset:L('模型资产','Model asset'),wish_research:L('查证','Research')}[action]
+      const rows=result?.tickets||[result||{}]
+      const inputs=args.items||[args]
+      const failed=result?.error||props.block?.isError||rows.some(r=>r.error)
+      const title=action==='wish_tasks'?null:args.question||args.task||args.name||inputs[0]?.task
+      const summaryState=state=>action==='wish_dispatch'&&state==='running'?L('已派出','Assigned'):taskLabel(state)
+      const brief=failed?L('未成功','Failed'):rows.length>1?String(rows.length)+L(' 项',' tasks'):rows[0]?.state?summaryState(rows[0].state):''
+      return h('details',{...themeAttrs(),'data-po06':action,style:{fontSize:13,lineHeight:1.6,overflowWrap:'anywhere'}},
+        h('summary',{style:{cursor:'pointer'}},h('strong',{style:{color:failed?T('warn'):T('acc')}},label),
+          brief?' · '+brief:'',title?' · '+String(title).slice(0,78):''),
+        result?.error||result?.text||result?.path?h('div',{style:{whiteSpace:'pre-wrap'}},result.error||result.text||result.path):
+        props.block?.isError?h('div',null,props.block.content?.find(b=>b.type==='text')?.text):
+        rows.map((row,i)=>h('div',{key:i,style:{whiteSpace:'pre-wrap'}},[row.task||inputs[i]?.task||row.topic,row.state&&summaryState(row.state),row.error||row.report].filter(Boolean).join(' · '))))
+    }
     function CollaborationPanel({sessionId}) {
       useLocaleLive(); useThemeLive()
       const [state,setState]=React.useState({runs:[],items:[],loading:true,error:null,deliveryError:null})
@@ -4778,8 +4811,8 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         setState({runs:[],items:[],loading:true,error:null,deliveryError:null})
         const poll=async()=>{
           const query='?session='+encodeURIComponent(sessionId||'')
-          const [runs,proposals]=await Promise.allSettled([apiGet('/collaboration-runs'+query),apiGet('/proposals'+query)])
-          if(alive)setState(v=>({runs:runs.status==='fulfilled'?runs.value.runs||[]:v.runs,items:proposals.status==='fulfilled'?proposals.value.items||[]:v.items,loading:false,error:runs.status==='rejected'?errorText(runs.reason):null,deliveryError:proposals.status==='rejected'?errorText(proposals.reason):null}))
+          const [runs,proposals]=await Promise.allSettled([apiGet('/collaboration-runs'+query+'&view=tickets'),apiGet('/proposals'+query)])
+          if(alive)setState(v=>({tickets:runs.status==='fulfilled'?runs.value.tickets||[]:v.tickets,runs:runs.status==='fulfilled'?runs.value.runs||[]:v.runs,items:proposals.status==='fulfilled'?proposals.value.items||[]:v.items,loading:false,error:runs.status==='rejected'?errorText(runs.reason):null,deliveryError:proposals.status==='rejected'?errorText(proposals.reason):null}))
           if(alive)timer=window.setTimeout(poll,2500)
         }
         if(sessionId)poll()
@@ -4801,16 +4834,17 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         return h('div',{key:x.id||i,'data-delivery-status':effectiveStatus||'unknown',style:{fontSize:12,whiteSpace:'pre-wrap',marginTop:8}},h('strong',null,'['+x.action+'] '+(x.topic||'')),h('div',{style:{...S.muted,color:effectiveStatus==='sent-to-worker'?T('ok'):effectiveStatus==='expired'?T('warn'):undefined,margin:'3px 0'}},proposalDeliveryLabel(effectiveStatus)+(current?.updatedAt?' · '+timestamp(current.updatedAt):'')+(current?.recheckedAt?' · '+L('Advisor 已重新评估','Reassessed by Advisor'):'')+(current?.revisitedFrom?' · '+L('过期建议更新版','Updated expired suggestion'):'')),h('div',null,x.text||L('旧版日志只记录动作','Legacy log recorded action only')))
       }
       return h('div',{...themeAttrs(),'data-po06':'collaboration-panel',style:{padding:12,overflowY:'auto',height:'100%',boxSizing:'border-box',color:'var(--po06-fg,inherit)'}},
-        h('h3',{style:{margin:'0 0 5px',fontSize:15}},L('Wish 与顾问','Wish & advisors')),
-        h('p',{style:{...S.muted,margin:'0 0 12px'}},L('Wish 发送前处理；后台监督与主 Agent 并行。切回「对话」可在触发顾问的实际工具步骤之后查看 Advisor。','Wish runs before send; background advisors run in parallel. Switch to Chat to see Advisor after its triggering tool step.')),
-        h('div',{'data-po06':'glm-delivery-summary',style:{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}},tile('sent',L('已排入 Worker','Queued for Worker'),delivery.sent.length,T('ok')),tile('expired',L('过期未注入','Expired'),delivery.expired.length,T('warn'))),
-        h('p',{style:{...S.muted,margin:'0 0 12px',fontSize:11}},L('点击数字查看建议及时间。已排入不代表模型采纳或已实施。','Select a count to see suggestions and times. Queued does not prove model adoption or execution.')),
+        h('h3',{style:{margin:'0 0 5px',fontSize:15}},L('愿望进展','Wish progress')),
+        state.tickets?.length?h(TicketList,{tickets:state.tickets}):null,
+        state.tickets?.length&&state.runs.length?h('h4',null,L('查证与验收','Research and acceptance')):null,
+        !!state.items.length&&h('div',{'data-po06':'glm-delivery-summary',style:{display:'flex',gap:6,flexWrap:'wrap',marginBottom:6}},tile('sent',L('已排入 Worker','Queued for Worker'),delivery.sent.length,T('ok')),tile('expired',L('过期未注入','Expired'),delivery.expired.length,T('warn'))),
+        !!state.items.length&&h('p',{style:{...S.muted,margin:'0 0 12px',fontSize:11}},L('点击数字查看建议及时间。已排入不代表模型采纳或已实施。','Select a count to see suggestions and times. Queued does not prove model adoption or execution.')),
         state.deliveryError?h('p',{style:{...S.muted,color:T('warn')}},L('投递状态读取失败：','Delivery status unavailable: ')+state.deliveryError):null,
-        h('div',{'data-po06':'collaboration-filters',style:{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}},...groups.map(([id,name])=>h('button',{key:id,type:'button',style:{...S.small,...(filter===id?S.segOn:null)},'aria-pressed':filter===id,onClick:()=>setFilter(id)},name+' · '+(id==='all'?state.runs.length:state.runs.filter(r=>modelGroup(r)===id).length)))),
+        !state.tickets?.length&&h('div',{'data-po06':'collaboration-filters',style:{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}},...groups.map(([id,name])=>h('button',{key:id,type:'button',style:{...S.small,...(filter===id?S.segOn:null)},'aria-pressed':filter===id,onClick:()=>setFilter(id)},name+' · '+(id==='all'?state.runs.length:state.runs.filter(r=>modelGroup(r)===id).length)))),
         state.loading?h('p',{style:S.muted},L('加载中…','Loading…')):null,
         state.error?h('p',{style:S.muted},state.error):null,
         deliveryFilter?h('section',{'data-po06':'glm-delivery-list'},h('h4',{style:{margin:'8px 0'}},filter==='sent'?L('Worker 干预记录','Worker intervention history'):L('过期建议','Expired suggestions')), ...deliveryItems.map(x=>h('details',{key:x.id,'data-po06':'glm-delivery-item',style:{borderBottom:'1px solid '+T('line2'),padding:'8px 0',overflowWrap:'anywhere'}},h('summary',{style:{cursor:'pointer',fontSize:12}},h('strong',null,'['+x.action+'] '+x.topic),h('div',{style:S.muted},timestamp(x.updatedAt)+' · '+x.role)),itemDetails(x,0))),!deliveryItems.length&&!state.loading?h('p',{style:S.muted},L('暂无记录','No records')):null):null,
-        !deliveryFilter&&!state.loading&&!state.runs.length?h('p',{style:S.muted},L('此会话暂无顾问调用','No advisor calls for this session')):null,
+        !state.tickets?.length&&!deliveryFilter&&!state.loading&&!state.runs.length?h('p',{style:S.muted},L('此会话暂无顾问调用','No advisor calls for this session')):null,
         ...(!deliveryFilter?visible:[]).map(r=>{
           const sent=(r.items||[]).filter(x=>delivery.byId.get(x.id)?.status==='sent-to-worker').length
           return h('details',{key:r.id,'data-po06':'collaboration-run',style:{borderBottom:'1px solid var(--po06-border,rgba(128,128,128,.25))',padding:'9px 0',overflowWrap:'anywhere'}},
@@ -5922,8 +5956,8 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const dispose=ctx.inject(['sidebarRightTabs'],scope=>{
           if(!isLive())return
           const id=NS+'-collaboration'
-          const release=scope.sidebarRightTabs.register({id,kind:id,title:()=>L('Wish 顾问','Wish advisors'),
-            guide:[{id:'open',order:48,title:()=>L('Wish 顾问','Wish advisors'),description:()=>L('查看许愿与顾问调用、耗时及建议','Inspect Wish and advisor calls, timing and suggestions')}]})
+          const release=scope.sidebarRightTabs.register({id,kind:id,title:()=>L('愿望进展','Wish progress'),
+            guide:[{id:'open',order:48,title:()=>L('愿望进展','Wish progress'),description:()=>L('查看任务、查证结果与交付进度','Inspect Wish and advisor calls, timing and suggestions')}]})
           const add=()=>scope.slots.register({name:'sidebar.right.pane.tab',key:id,priority:KEYED_PRIORITY},CollaborationPanel)
           const unmount=typeof scope.slots.inject==='function'?scope.slots.inject('sidebar.right.pane.tab',add):add()
           if(typeof scope.effect==='function')scope.effect(()=>()=>{unmount?.();release?.()})
@@ -5934,7 +5968,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       // Native conversation view, next to Chat / Trajectory / Fleet.
       // Use a separate list entry; do not replace built-in views or report fake subagents.
       try{
-        const registerView=()=>ctx.slots.register({name:'conversation.view',id:NS+'-collaboration-view',order:11,label:()=>L('Wish 顾问','Wish advisors')},CollaborationPanel)
+        const registerView=()=>ctx.slots.register({name:'conversation.view',id:NS+'-collaboration-view',order:11,label:()=>L('愿望进展','Wish progress')},CollaborationPanel)
         own(typeof ctx.slots.inject==='function'?ctx.slots.inject('conversation.view',registerView):registerView())
       }catch(e){console.warn('[po06] collaboration view unavailable',e)}
       // Keep the timeline without mounting the legacy Options UI or draft interceptors.
@@ -6107,6 +6141,9 @@ const react = require("react")
       mountKeyed('tool.call.toolview', 'posix', PosixToolRow)
       mountKeyed('tool.call.toolview', 'bash', BashToolRow)
       mountKeyed('tool.call.toolview', 'consult_task', AdvisorToolRow)
+      for(const action of ['wish_dispatch','wish_tasks','wish_research','wish_asset']){
+        mountKeyed('tool.call.toolview',action,props=>WishToolRow({...props,action}))
+      }
 
       // 测试钩子：让 Node 侧的单测能真的驱动"重挂"这条路（用来验单例闸门）。
       // 生产路径不读它；带 __ 前缀以免与宿主契约上的字段混淆。

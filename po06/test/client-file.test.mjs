@@ -97,9 +97,9 @@ t('功能：更新实例抢走 token 后，旧实例的**重挂**不再注册（
   const first = loadClientModule(win)       // 第一个实例（模拟 HMR 前的旧实例）
   // P10：挂载点从 `conversation.input.dock` **搬到** `conversation.input.left`（原来是"新增一个"，
   // 现在是"换过去"，所以总数仍是 3：input.left + shell.overlay + settings.plugins.tab）
-  eq(first.calls.filter((c) => c.def).length, 8, '第一个实例先注册了 8 个')
+  eq(first.calls.filter((c) => c.def).length, 12, '第一个实例先注册了 12 个')
   const second = loadClientModule(win)      // 第二个实例抢注 token
-  eq(second.calls.filter((c) => c.def).length, 8, '第二个实例也注册 8 个（最新获胜）')
+  eq(second.calls.filter((c) => c.def).length, 12, '第二个实例也注册 12 个（最新获胜）')
   // 旧实例的"自愈重挂"再跑一次：因为 token 已被第二个实例抢走，**不得**再注册
   const remount = first.mod.__debug && first.mod.__debug.remount
   eq(typeof remount, 'function', '要有可驱动的重挂钩子（__debug.remount）')
@@ -463,7 +463,7 @@ t('崩溃回归②：没有 locale 服务时（访问即抛）apply 仍要成功
   const calls = []
   const ctx = cordisLikeCtx({}, calls)          // 只提供 slots；其它服务读取即抛（真机就是这样）
   const { mod } = loadClientModule(undefined, undefined, undefined, ctx)
-  eq(calls.filter((c) => c.def).length, 8, '座位仍要注册上（包括 Wish 会话视图）')
+  eq(calls.filter((c) => c.def).length, 12, '座位仍要注册上（包括 Wish 会话视图）')
   eq(mod.__debug.locale(), 'zh', '拿不到语言服务 ⇒ 中文兜底（不是崩、也不是空白）')
 })
 
@@ -476,18 +476,18 @@ t('崩溃回归③：有 locale 服务时按它定语言，并订阅切换', () 
   }
   const ctx = cordisLikeCtx({ locale: face }, calls)
   const { mod } = loadClientModule(undefined, undefined, undefined, ctx)
-  eq(calls.filter((c) => c.def).length, 8, '座位仍要注册上（包括 Wish 会话视图）')
+  eq(calls.filter((c) => c.def).length, 12, '座位仍要注册上（包括 Wish 会话视图）')
   eq(mod.__debug.locale(), 'en', 'DSH 语言为 en ⇒ 界面语言 en')
 })
 
-t('功能：apply 真的注册了八个座位（4 个 list 插槽 + 4 个 keyed 视图），且释放函数真的能摘掉它们', () => {
+t('功能：apply 真的注册了十二个座位（4 个 list 插槽 + 8 个 keyed 视图），且释放函数真的能摘掉它们', () => {
   const { calls, dispose, fakeWindow } = loadClientModule()
   const registered = calls.filter((c) => c.def).map((c) => c.def.name)
   // P10：控件从 `conversation.input.dock` 搬到 `conversation.input.left`（挂载点换了，数量不变）
   // 2026-09-24：**多了一个 keyed 座位** `tool.call.toolview`（key=`posix`）——
   // 用户要求"要能一眼看出用的是虚拟工具"，而宿主把 terminal 卡统一渲染成"运行命令"。
-  eq(registered, ['conversation.view', 'conversation.input.left', 'shell.overlay', 'settings.plugins.tab', 'conversation.chat.commandview', 'tool.call.toolview', 'tool.call.toolview', 'tool.call.toolview'],
-    '八个座位都必须被真的注册')
+  eq(registered, ['conversation.view', 'conversation.input.left', 'shell.overlay', 'settings.plugins.tab', 'conversation.chat.commandview', ...Array(7).fill('tool.call.toolview')],
+    '十二个座位都必须被真的注册')
   const view=calls.find(c=>c.def?.name==='conversation.view')
   eq(view.def.id,'dsh-po06-collaboration-view','native conversation view id')
   ok(typeof view.def.label==='function','native view supplies a label')
@@ -503,7 +503,7 @@ t('功能：apply 真的注册了八个座位（4 个 list 插槽 + 4 个 keyed 
   // 两条注册契约不同：list 座位要唯一 id；keyed 座位要 key（**没有 id**）。
   ok(calls.every((c) => c.def && (typeof c.def.id === 'string' && c.def.id.length > 0
     || typeof c.def.key === 'string' && c.def.key.length > 0)), '每个注册都要带唯一 id（list）或 key（keyed）')
-  eq(calls.filter((c) => c.Comp !== undefined && c.Comp !== null).length, 8, '每个座位都要带组件（不能是 undefined）')
+  eq(calls.filter((c) => c.Comp !== undefined && c.Comp !== null).length, 12, '每个座位都要带组件（不能是 undefined）')
   eq(typeof dispose, 'function', 'apply 必须返回释放函数')
   const before = calls.length
   dispose()
@@ -603,6 +603,14 @@ t('顾问专用卡片：嵌套结果取 content，摘要始终可见，过程与
     useState: (value) => [value, () => {}], useRef: (value) => ({ current: value }), useEffect: () => {}, useCallback: (f) => f, useMemo: (f) => f(),
   }
   const { calls, mod } = loadClientModule(undefined, react)
+  for (const key of ['wish_dispatch','wish_tasks','wish_research','wish_asset']){
+    const tool=calls.find(c=>c.def?.key===key)
+    const tree=tool.Comp({phase:'result',block:{call:{argsRaw:'{"question":"查证依据"}'},content:[{type:'text',text:'{"state":"ready","text":"结果内容","id":"hidden-id"}'}]}})
+    eq(tree.type,'details','new Wish tools are collapsed')
+    ok(!JSON.stringify(tree).includes('hidden-id'),'no raw protocol')
+    ok(JSON.stringify(tree).includes('结果内容'),'shows delivered result')
+  }
+  ok(!calls.some(c=>c.def?.key==='ask_user_question'),'native question UI is preserved')
   const cell = calls.find(c => c.def && c.def.key === 'consult_task')
   ok(cell, '根调用和 PTC 子调用按同一个 key 分发，必须真的注册 consult_task')
   const value = { ok: true, mode: 'review_result', ms: 1000, model: 'p/m', toolCalls: 3,

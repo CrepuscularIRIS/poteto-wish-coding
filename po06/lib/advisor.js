@@ -1137,7 +1137,7 @@ export function acceptanceBanner(value) {
 export function advisorToolEnabled(policy) {
   return !(policy && policy.advisor === false)
 }
-export function registerAdvisorTool(scope, execute) {
+export function registerAdvisorTool(scope, execute, when) {
   // 出口收敛（2026-10-04）：宿主对工具返回值做**无损 JSON** 校验，不合规就**整条丢弃**
   //   （真机报错 `returned invalid output: value is not lossless JSON`，本会话 38 次调用里 5 次中招，
   //    模型一点内容都拿不到）。最常见来源是可选链产出的 `undefined` 直接当字段值。
@@ -1147,7 +1147,7 @@ export function registerAdvisorTool(scope, execute) {
   try { if (typeof execute?.dispose === 'function') losslessExecute.dispose = execute.dispose } catch { /* 只读属性就算了 */ }
   return scope.tools.register({
     name: 'consult_task',
-    description: 'Request advice for a specific unresolved decision. For finishing an existing visual artifact use polish + improve and a current preview. Use review + scope=general only when the host requests acceptance after update_goal(complete) for the entire Goal. Never for a round, handoff, or TODO. The Worker handles ordinary verification. No routine pre-plan or TODO consultation.',
+    description: when?'Use only for the one Codex Desktop acceptance requested by the host at whole Goal close.':'Request advice for a specific unresolved decision. For finishing an existing visual artifact use polish + improve and a current preview. Use review + scope=general only when the host requests acceptance after update_goal(complete) for the entire Goal. Never for a round, handoff, or TODO. The Worker handles ordinary verification. No routine pre-plan or TODO consultation.',
     parameters: ADVISOR_PARAMETERS,
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -1250,5 +1250,5 @@ export function registerAdvisorTool(scope, execute) {
       return { card: 'generic', title: '顾问 · ' + head, content: [{ type: 'text', text: lines.join('\n') }] }
     },
     execute: losslessExecute,
-  })
+  },when?{when}:undefined)
 }

@@ -1,3 +1,3 @@
-# Poteto Wish Coding PTC
+# Wish PTC
 
-See the [asynchronous collaboration](META-SUPERVISOR.md). The runtime does not require domain cards or an extra agent preset.
+Use the [repository installation guide](../README.md), [profile example](../examples/profile.patch.yml) and [role guide](../docs/AUTOPILOT.md).

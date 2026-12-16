@@ -425,7 +425,7 @@ test('automatic correction requires two edits and two matching failures, followe
 test('DS can investigate alongside development, stale issue replies never cross a follow-up',async t=>{
  const h=harness(t),b=h.load()
  const a=await b.submit(job('frontend','develop')),row=b.rows.get(a.ticket)
- assert.equal(b.permit(row.childId,'bash'),true)
+ assert.equal(b.permit(row.childId,'bash'),false)
  assert.equal(b.permit(row.childId,'wish_research'),true)
  assert.equal(b.permit(row.childId,'read_image'),false)
  const issue=b.issue(row,{reason:'drift',evidence:'expected dark theme, screenshot is white'})
@@ -465,14 +465,21 @@ test('scoped tests run through host bash with a read-only project and fresh scra
  const {spawnSync}=await import('node:child_process')
  const {testCommand}=await import('../lib/wish-scope.js')
  const h=harness(t)
- const run=command=>spawnSync('/bin/sh',['-c',testCommand(h.home,command)],{encoding:'utf8'})
+ if(!existsSync('/usr/bin/systemd-run')||!existsSync('/run/user/'+process.getuid()+'/systemd/private'))return t.skip('user manager unavailable')
+ const run=(command,short=false)=>spawnSync('/usr/bin/systemd-run',['--user','--quiet','--collect','--scope','-p','MemoryMax=512M','-p','TasksMax=64','-p','MemorySwapMax=0','-p','CPUQuota=100%','-p','RuntimeMaxSec=10s','/bin/sh','-c',testCommand(h.home,command).replace('70s',short?'0.3s':'70s')],{encoding:'utf8',timeout:12000})
  writeFileSync(join(h.home,'sample'),'data')
  const test=run("cat sample && echo 'scratch' >/tmp/note && cat /tmp/note && ! touch /project/forbidden")
  if(/bwrap: .*namespace|bwrap: .*permitted/i.test(test.stderr))return t.skip('Host forbids unprivileged namespaces')
  assert.equal(test.status,0,test.stderr)
  assert.equal(test.stdout,'datascratch\n')
  assert.equal(existsSync(join(h.home,'forbidden')),false)
- assert.equal(run('test ! -f /tmp/note').status,0)
+ writeFileSync(join(h.home,'.env.local'),'private')
+ assert.equal(run('test ! -f /tmp/note && test ! -s .env.local').status,0)
+ assert.notEqual(run('false | cat').status,0)
+ assert.equal(run('sleep 3',true).status,124)
+ const denied=spawnSync('/bin/sh',['-c',testCommand(h.home,'echo SHOULD_NOT_RUN').replace('{1..60}','{1..2}').replace('/sys/fs/cgroup','/nonexistent')],{encoding:'utf8'})
+ assert.equal(denied.status,125)
+ assert.equal(denied.stdout,'')
 })
 
 test('one wish fans out before first activation returns and joins after successful siblings',async t=>{
@@ -712,4 +719,90 @@ test('a queued lookup cannot outlive its owner',async t=>{
  b.observe(end(h.calls[1].childId))
  assert.equal((await wait).state,'cancelled')
  assert.equal(h.calls.length,4)
+})
+
+test('serial developers cannot escape the project, request escalation or manage host jobs',async t=>{
+ for(const role of ['build','develop']){
+  const h=harness(t),b=h.load()
+  h.parent.session.header.cwd=h.home
+  const {ticket}=await b.submit(job('code',role)),row=b.rows.get(ticket),id=row.childId
+  assert.equal(b.permit(id,'edit',{file_path:'src/app.js'}),true)
+  for(const name of ['bash','posix','pwsh','job_output','job_kill','job_list','working_directory','apply_patch','skill','subagent','wish_check','ops_execute'])
+   assert.equal(b.permit(id,name,{command:'date'}),false,name)
+  for(const file_path of ['/tmp/out','../x','.env.local','.git/config','.ssh/config','.dsh/auth.json']){
+   for(const name of ['read','write','edit'])assert.equal(b.permit(id,name,{file_path}),false,name+file_path)
+   assert.equal(b.permit(id,'ops_inspect_local_file',{path:file_path}),false)
+  }
+  assert.equal(b.permit(id,'ops_glob',{pattern:'../**'}),false)
+  assert.equal(b.permit(id,'grep',{path:'.',pattern:'needle'}),true)
+  assert.equal(b.permit(id,'read',{file_path:'src/app.js',sandbox_permissions:'require_escalated'}),false)
+  const args={command:'isolated',timeoutMs:90000}
+  b.tests.set('once',{childId:id,command:args.command})
+  assert.equal(b.permit(id,'bash',args,'once'),true)
+  for(const extra of [{command:'date'},{timeoutMs:1},{run_in_background:true},{sandbox_permissions:'require_escalated'}])
+   assert.equal(b.permit(id,'bash',{...args,...extra},'once'),false)
+  assert.equal(b.permit(id,'bash',args,'other'),false)
+ }
+})
+
+test('test proof requires a foreground receipt and rejects the original background job response',async()=>{
+ const {testOutcome}=await import('../lib/wish-scope.js')
+ const check=(text,isError=false)=>testOutcome({content:[{text}],isError},'receipt')
+ assert.equal(check('ok\nreceipt:0\n').state,'ready')
+ for(const out of ['','OK','other:0','receipt:124','receipt:137','receipt:143','receipt:125','receipt:0\n[exit code: 1]','[still running after 90000ms; moved to background job bash-123]']){
+  assert.equal(check(out).state,'failed',out)
+  assert.equal(check(out).observed,false,out)
+ }
+ assert.equal(check('receipt:0',true).state,'failed')
+ assert.equal(check('AssertionError\nreceipt:1\n[exit code: 1]',true).observed,true)
+})
+
+test('real tool registration binds one launch per worker and blocks optimistic delivery on lost receipt',async t=>{
+ const h=harness(t),defs=new Map(),hooks={}
+ h.parent.session.header.cwd=h.home
+ let guard,finish,calls=0
+ const scope={agents:new Map([['parent',h.parent]]),subagents:h.api,
+  tools:{guard:f=>{guard=f},register:def=>defs.set(def.name,def),
+   execute:({calls:[call],agent})=>{
+    calls++
+    assert.equal(guard({agent,name:call.name,arguments:JSON.parse(call.arguments),callId:call.id}),undefined)
+    return new Promise(resolve=>{finish=()=>resolve({results:[{result:{content:[{text:'[still running after 90000ms; moved to background job bash-123]'}]}}]})})
+   }},
+  systemPrompt:{context(){}},effect(){},on:(name,f)=>{hooks[name]=f}}
+ installWishPTC({effect(){},inject:(_,f)=>f(scope)},{config:{},home:h.home,preset:()=> 'wish-ptc'})
+ const main={agent:h.parent}
+ await defs.get('wish_dispatch').execute(job('worker'),main)
+ const id=h.calls[0].childId,worker={agent:{session:{id,header:{parentSession:'parent'}}}}
+ const run=()=>defs.get('wish_test').execute({command:'node --test'},worker)
+ const pending=run()
+ assert.equal((await run()).state,'busy')
+ assert.equal(calls,1)
+ finish()
+ assert.equal((await pending).state,'failed')
+ hooks['session/event'](h.parent.session,{...end(id),seq:2})
+ assert.equal((await defs.get('wish_tasks').execute({},main)).tickets[0].state,'blocked')
+})
+
+test('denied edits and shell calls cannot be reported as done without allowed alternatives',async t=>{
+ for(const recover of [false,true]){
+  const h=harness(t),b=h.load()
+  b.config.autoRecovery=false
+  const {ticket}=await b.submit(job('worker')),row=b.rows.get(ticket)
+  const calls=[],session={id:row.childId,snapshotEvents:()=>calls}
+  function result(name,isError,text='Error: This tool is outside the assigned worker role.'){
+   const callId='tool-'+calls.length
+   calls.push({type:'tool/call',data:{name,callId,arguments:'{}'}})
+   b.observeWorker(session,{seq:calls.length,data:{message:{toolCallId:callId,isError,content:[{type:'text',text}]}}})
+  }
+  result('bash',true)
+  result('write',true)
+  result('read',false,'file')
+  assert.deepEqual(row.denied,['test','edit'])
+  if(recover){
+   result('wish_test',false,'{"state":"ready"}')
+   result('edit',false,'saved')
+  }
+  b.observe(end(row.childId))
+  assert.equal(row.state,recover?'ready':'blocked')
+ }
 })

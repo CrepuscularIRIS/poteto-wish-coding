@@ -1,7 +1,7 @@
 {
   "id": "wish-ptc",
   "name": "Wish PTC",
-  "description": "一个愿望可并行派工。Kimi 协调，GLM 开发与集成，DS 开发与调查，M4 验证、纠偏与建模，Codex 终验。",
+  "description": "Kimi 协调，GLM 与 DS 并行开发。DS 补全需求、调查与审查，M4 按需建模，Codex 终验。",
   "order": 7,
   "plugins": [
     {

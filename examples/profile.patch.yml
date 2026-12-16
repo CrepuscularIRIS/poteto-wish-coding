@@ -20,8 +20,8 @@
         develop: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
         investigate: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
         scout: { provider: litellm, model: deepseek-v4.1-flash }
-        verify: { provider: litellm, model: MiniMax-M4 }
-        recover: { provider: litellm, model: MiniMax-M4 }
+        verify: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
+        recover: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
         visual: { provider: litellm, model: MiniMax-M4 }
         model: { provider: litellm, model: MiniMax-M4 }
     codexReview:

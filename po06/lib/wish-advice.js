@@ -19,6 +19,7 @@ export class Research {
   for(const [id,p] of this.pending)if(!row||p.row===row){
    this.pending.delete(id)
    p.controller.abort()
+   p.release?.()
    p.item.state='cancelled'
   }
  }
@@ -32,6 +33,17 @@ export class Research {
   b.save()
   return items.map(x=>x.text)
  }
+ running(){
+  return [...this.pending.values()].filter(p=>p.item.state==='running').length
+ }
+ drain(){
+  for(const p of this.pending.values()){
+   if(p.item.state!=='queued')continue
+   if(this.board.readerAvailable&&!this.board.readerAvailable())break
+   p.item.state='running'
+   p.release()
+  }
+ }
  async start(row,{question,focus='expert',wait=false},model,prompt){
   const b=this.board
   if(b.closed||!b.allowed()||!['build','develop'].includes(row?.role)||row.state!=='running'||b.rows.get(row.id)!==row)throw Error('research unavailable')
@@ -42,12 +54,20 @@ export class Research {
   if(!item){
    if([...this.pending.values()].some(p=>p.row===row))return {state:'busy',note:'One investigation is pending. Continue independent work.'}
    if(row.research.length>=4)return {state:'limit',note:'Use the existing evidence or report the gap.'}
-   item={id,question,focus,state:'running',model:model.model}
+   const queued=b.readerAvailable&&!b.readerAvailable()
+   item={id,question,focus,state:queued?'queued':'running',model:model.model}
    row.research.push(item)
    const p={row,item,childId:'session-wptc-scout-'+randomUUID(),controller:new AbortController()}
    this.pending.set(id,p)
    b.save()
-   p.done=this.run(p,model,prompt)
+   p.done=queued?new Promise(resolve=>{p.release=resolve}).then(()=>{
+    if(!b.closed&&b.allowed()&&this.pending.get(id)===p)return this.run(p,model,prompt)
+    if(this.pending.get(id)===p){
+     item.state='cancelled'
+     this.pending.delete(id)
+     if(!b.closed){b.save();b.pump()}
+    }
+   }):this.run(p,model,prompt)
   }
   if(wait){
    await this.pending.get(id)?.done
@@ -92,7 +112,7 @@ export class Research {
    if(this.pending.get(item.id)===p){
     this.pending.delete(item.id)
     if(item.state==='running')item.state='cancelled'
-    if(!b.closed)b.save()
+    if(!b.closed){b.save();b.pump?.()}
    }
   }
  }

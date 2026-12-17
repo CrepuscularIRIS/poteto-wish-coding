@@ -27,6 +27,12 @@
 
 ### 并行与纠偏
 
+GLM 负责底层契约，DS 可以同时实现独立界面、交互、测试夹具和局部打磨。将可分离的打磨任务标为 focus=polish，路由会把这项 build 转为 Flash develop。基于同一契约先做样例，真实集成后再验收。使用两个已登记且可写的工作树时，分别指定 workspace 和 writeRoot，最后安排 GLM 显式集成并复验。跨工作树的未提交更改不会自动同步。
+
+有相同原文片段、同轮派工且各自声明 writeRoot 的并行开发者可用 `wish_signal({to:"ui",text:"save 返回 Promise<void>，见 src/store.ts"})`。每个发送者每次分派最多三条，每条 500 字符，接收方下次自然执行时消费。不可代替前置依赖、用户授权和验收，不会唤醒已结束任务。不要发凭据、源码或指令。
+
+用户要求本地制品元数据时单独派 build，focus=rea，不带 writeRoot 与 lookup。仅 GLM 5.4 可见白名单内的五个 REA 检查工具，限项目内已有普通文件。没有通用 MCP 权限。
+
 任务可拆时，同批派给多个 GLM 或 DS。先解决真正阻塞其他人的前置项，明确每项的产物、修改范围和可复现检查。共享入口留给最后一个集成工单。独立审查使用 after 等待交付，不能把开发前的基线当成回归结果。局部迭代跑针对性检查，最终保留项目要求的完整回归。单次超过 70 秒的测试按文件或用例拆分。不能拆分时，明确列为未完成。
 
 旧版显式指定 M4 的 verify、recover 请按示例换成 Flash。已完成任务不会自动重跑。对失败的旧 M4 验收明确提交新 stage 时，复用工单并创建独立的 DS 会话。查证和验收失败仍需补证，禁止把失败当作通过。
@@ -37,7 +43,7 @@
 ```js
 wish_dispatch({quote:"给应用加本地保存",items:[
   {topic:"store",role:"build",writeRoot:"src/store",task:"实现存储和读取"},
-  {topic:"ui",role:"develop",writeRoot:"web",task:"实现保存与加载界面"},
+  {topic:"ui",role:"develop",focus:"polish",writeRoot:"web",task:"实现保存与加载界面"},
   {topic:"roundtrip",role:"verify",after:["store","ui"],task:"用真实存档验证保存后重新加载"}
 ]})
 ```

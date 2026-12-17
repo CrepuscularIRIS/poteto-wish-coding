@@ -806,3 +806,93 @@ test('denied edits and shell calls cannot be reported as done without allowed al
   assert.equal(row.state,recover?'ready':'blocked')
  }
 })
+
+test('same wish: Flash polishes while GLM builds, sends evidence once and waits for neither peer nor router',async t=>{
+ const h=harness(t),b=h.load()
+ h.parent.session.header.cwd=h.home
+ const batch={quote:'保存',items:[
+  {...job('core'),writeRoot:'src/storage'},
+  {...job('polish'),focus:'polish',writeRoot:'web'},
+  {...job('other','develop'),quote:'修复',writeRoot:'tools'},
+  {...job('join','verify'),after:['core','polish']}
+ ]}
+ const ids=await b.route(batch)
+ const [core,polish,other]=ids.map(x=>b.rows.get(x.ticket))
+ assert.equal(polish.model.model,'deepseek-v4.1-flash')
+ assert.equal(h.calls.length,3)
+ assert.equal(b.permit(polish.childId,'edit',{file_path:'src/storage/a.js'}),false)
+ assert.equal(b.permit(polish.childId,'wish_signal'),true)
+ const info={to:'polish',text:'Storage.save returns Promise<void>'}
+ assert.throws(()=>b.signal(other,info),/peer/)
+ assert.throws(()=>b.signal(core,{...info,to:'join'}),/peer/)
+ assert.throws(()=>b.signal(core,{...info,text:'x'.repeat(501)}),/invalid/)
+ assert.equal(b.signal(core,info).state,'queued')
+ assert.equal(b.signal(core,info).state,'duplicate')
+ const resumed=h.load()
+ assert.match(resumed.takeNotes(polish.childId).join(' '),/Storage.save/)
+ assert.deepEqual(resumed.takeNotes(polish.childId),[])
+ assert.equal(h.messages.length,0)
+ b.finish(core,'ready','API ready')
+ assert.equal(h.calls.length,3)
+ assert.equal(b.takeNotes(polish.childId).length,1)
+ b.finish(polish,'ready','UI ready')
+ assert.equal(h.calls.length,4)
+ assert.ok(!b.permit(polish.childId,'wish_signal'))
+})
+test('peer advice cannot cross a follow-up or resuscitate a stopped task',async t=>{
+ const h=harness(t),b=h.load()
+ h.parent.session.header.cwd=h.home
+ const ids=await b.route({quote:'保存',items:[{...job('api'),writeRoot:'api'},{...job('ui','develop'),writeRoot:'web'}]})
+ const [api,ui]=ids.map(x=>b.rows.get(x.ticket))
+ for(let i=0;i<3;i++)b.signal(ui,{to:'api',text:'data '+i})
+ assert.throws(()=>b.signal(ui,{to:'api',text:'fourth'}),/limit/)
+ h.events.push({...h.events[0],seq:7})
+ await b.submit(job('api'))
+ assert.deepEqual(b.takeNotes(api.childId),[])
+ assert.throws(()=>b.signal(ui,{to:'api',text:'new'}),/peer/)
+ b.stop(ui)
+ assert.throws(()=>b.signal(ui,{to:'api',text:'late'}))
+})
+test('REA summary tools belong only to GLM on explicit local artifact assignments',async t=>{
+ const {writeFileSync}=await import('node:fs')
+ const h=harness(t),b=h.load(),path=join(h.home,'model.bin')
+ h.parent.session.header.cwd=h.home
+ writeFileSync(path,'fixture')
+ const name='mcp__rea__inspect_model_artifact'
+ const id=b.dispatch({...job('asset'),focus:'rea'}).ticket
+ const worker=b.rows.get(id).childId
+ assert.ok(b.permit(worker,name,{path}))
+ for(const tool of ['edit','write','wish_issue','wish_research','wish_signal','bash','wish_test'])assert.equal(b.permit(worker,tool),false)
+ assert.ok(!b.permit(worker,name,{path:'/etc/passwd'}))
+ assert.ok(!b.permit(worker,name,{path,detail:'complete'}))
+ assert.ok(!b.permit(worker,'mcp__rea__extract_artifact',{path}))
+ assert.throws(()=>b.dispatch({...job('other','develop'),focus:'rea'}))
+ b.finish(b.rows.get(id),'ready','done')
+ const normal=b.dispatch(job('normal')).ticket
+ assert.ok(!b.permit(b.rows.get(normal).childId,name,{path}))
+})
+
+test('same relative path in separate registered checkouts runs concurrently and still requires integration',async t=>{
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const h=harness(t),b=h.load()
+ const main=h.parent.session.header.cwd=join(h.home,'repo')
+ const other=join(h.home,'other'),admin=join(main,'.git/worktrees/other')
+ mkdirSync(admin,{recursive:true});mkdirSync(other)
+ writeFileSync(join(other,'.git'),'gitdir: '+admin+'\n')
+ writeFileSync(join(admin,'commondir'),'../..\n')
+ writeFileSync(join(admin,'gitdir'),join(other,'.git')+'\n')
+ const wave=await b.route({quote:'保存',items:[
+  {...job('base'),writeRoot:'src'},
+  {...job('polish','develop'),focus:'polish',workspace:other,writeRoot:'src'},
+  {...job('integrate'),after:['base','polish']}
+ ]})
+ assert.deepEqual(wave.map(r=>r.state),['running','running','queued'])
+ const [base,polish]=wave.map(r=>b.rows.get(r.ticket))
+ assert.ok(!b.permit(polish.childId,'write',{file_path:join(main,'src/file')}))
+ assert.ok(b.permit(polish.childId,'write',{file_path:join(other,'src/file')}))
+ b.signal(base,{to:'polish',text:'Use schema 2'})
+ assert.match(b.takeNotes(polish.childId)[0],/schema 2/)
+ b.finish(base,'ready','main ready')
+ b.finish(polish,'blocked','cannot write')
+ assert.equal(b.rows.get(wave[2].ticket).state,'blocked')
+})

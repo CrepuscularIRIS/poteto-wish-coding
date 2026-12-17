@@ -1,6 +1,16 @@
-# Poteto Wish Coding · Wish PTC
+# Poteto Wish Coding · Wish Teams 与 Wish PTC
 
 在 DSH 里，直接和 Kimi 聊天。你可以一次交代几件事，随时补充、暂停其中一件，或只讨论想法。Kimi 负责跟进和汇报，开发、调查和验收各自保留独立记录。
+
+## Wish Teams
+
+可将并发调度交给 [NanmiCoder/dsh-agent-teams 0.1.34](https://github.com/NanmiCoder/dsh-agent-teams/tree/1a75e07e5e287632e53bfe7c2427933b441ed323)。新会话选择 **Wish Teams**，在「团队协作」面板查看任务、成员和依赖。默认先审计划，明确要求自动执行可直接启动。旧 Wish PTC 会话保留原来的调度和记录。不要同时开启 DSH 内置的团队开关。
+
+Kimi 在一次建队请求里指定成员名、任务和依赖。build、develop 的 role 字段填写各自独占的目录或文件，单个写入者可使用 `.`。最多四个写入者和三个其他成员。verify 需要当前尝试的隔离测试回执。只给完整 Goal 申请一次 Desktop 验收，验收前保留团队。团队状态和消息在项目的 `.agent-teams/` 下，勿提交或共享。这个模式使用当前工作区，跨 worktree 派工仍选 Wish PTC。
+
+安装此可选模式时，将上游指定提交用 `npm pack --ignore-scripts` 打包后解压，在解压目录保留上游 LICENSE。运行 `node po06/scripts/prepare-teams.mjs /absolute/path/to/package` 准备本地兼容版本，再将它与本插件都作为链接 bundle 加入 DSH。设置 agent-teams 的 `slashCommand: false`、`memberMaxDepth: 0`、`maxMembers: 7`，设置 dsh-wish-specializer 的 `wishPTC.teams: true`，默认模式设为 `wish-teams`。升级时重新验证适配，避免商店更新覆盖本地补丁。
+
+## Wish PTC
 
 > 给博客加暗色模式，再修一下 CSV 导出乱码。先看看公开主题库，别换现有依赖。导出字段要改的话先问我。
 

@@ -45,7 +45,7 @@ export function checkedPath(cwd,value){
  }
  return path
 }
-const privateName=name=>/^(?:\.git|\.ssh|\.aws|\.gnupg|\.dsh|\.codex|\.npmrc|\.netrc|\.env(?:\..*)?)$/i.test(name)
+const privateName=name=>/^(?:\.git|\.agent-teams|\.ssh|\.aws|\.gnupg|\.dsh|\.codex|\.npmrc|\.netrc|\.env(?:\..*)?)$/i.test(name)
 export function canEdit(cwd,root,args){
  try{
   const path=checkedPath(cwd,args?.file_path)

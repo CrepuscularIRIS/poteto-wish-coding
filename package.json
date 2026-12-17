@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-wish-specializer",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "Poteto Wish Coding — Wish PTC for DSH with conversational routing, scoped workers and one Desktop acceptance per Goal.",
   "type": "module",

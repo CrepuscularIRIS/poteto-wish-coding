@@ -17,7 +17,7 @@
     # Member routes are shared with the adapter via po06/lib/wish-teams.js.
     wishTeams:
       models:
-        router: { provider: litellm, model: k3.1-pro }
+        router: { provider: litellm, model: k3.1-pro, reasoningEffort: medium }
     codexReview:
       binary: /usr/lib/chatgpt/resources/codex
       model: gpt-6.3-astra

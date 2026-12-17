@@ -150,3 +150,37 @@ test('a newly assigned member gets current instructions, never the previous task
  assert.equal(app.panel(root.id)[0].topic,'[migration] move UI')
  assert.ok(app.closeProblem(root))
 })
+
+test('Wish owns the team menu on create, reopen and preset changes without enabling a second board',async()=>{
+ const {installWishTeams}=await import('../lib/wish-ptc.js')
+ const events=[],listeners={},calls=[]
+ const s={id:'root',header:{agentPreset:'ptc'},snapshotEvents:()=>events}
+ const agent={session:s}
+ let enabled=true
+ const scope={agents:new Map([[s.id,agent]]),agentTeams:{
+  isEnabled:()=>enabled,setEnabled:async(a,v)=>{assert.equal(a,agent);enabled=v;calls.push(v)}
+ },on:(key,fn)=>{listeners[key]=fn}}
+ installWishTeams({inject:(deps,cb)=>{if(deps.includes('agentTeams'))cb(scope)}},{})
+ const emit=async(type,data)=>{
+  events.push({type,data})
+  listeners['session/event'](s,events.at(-1))
+  await new Promise(resolve=>setImmediate(resolve))
+ }
+ await listeners['agent/created']({agent})
+ assert.deepEqual(calls,[])
+ await emit('agent-preset/selected',{agentPreset:'wish-teams'})
+ assert.equal(enabled,false)
+ enabled=true
+ await emit('team/mode',{enabled:true})
+ assert.equal(enabled,false)
+ await emit('agent-preset/selected',{agentPreset:'wish-ptc'})
+ await emit('agent-preset/selected',{agentPreset:'standard'})
+ assert.deepEqual(calls,[false,false,true])
+ s.header.agentPreset='wish-ptc';events.length=0
+ await listeners['agent/created']({agent})
+ assert.equal(enabled,false)
+ await listeners['agent/created']({agent})
+ await emit('agent-preset/selected',{agentPreset:'ptc'})
+ assert.deepEqual(calls,[false,false,true,false])
+ assert.match(rolePrompt('router'),/without waiting for a team request/)
+})

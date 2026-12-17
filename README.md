@@ -20,7 +20,7 @@
 
 1. 使用 Node.js 22.19+ 或 24+。取上方固定提交的 AgentTeams 0.1.34，在其目录执行 `npm pack --ignore-scripts` 并解压到独立目录，保留上游 LICENSE。
 2. 在本仓库执行 `node po06/scripts/prepare-teams.mjs /absolute/path/to/unpacked/package`，参数指向上一步解压出的 package 目录。脚本对新副本执行一次。上游更新时重新验证适配。
-3. 在本仓库执行 `npm pack --ignore-scripts`。将解压后的 Wish 与适配后的 AgentTeams 分别作为链接 bundle 加入同一个 DSH profile。按[配置示例](examples/profile.patch.yml)指定角色和验收配置。在 DSH 中选择 **Wish Teams**。不要同时开启内置团队开关。
+3. 在本仓库执行 `npm pack --ignore-scripts`。将解压后的 Wish 与适配后的 AgentTeams 分别作为链接 bundle 加入同一个 DSH profile。按[配置示例](examples/profile.patch.yml)指定角色和验收配置。在 DSH 中选择 **Wish Teams**。模型菜单会显示固定开启的 Wish AgentTeams。无需点名或输入命令，讨论照常直接回答，执行任务默认交给团队。Wish 会话自动关闭 DSH 自带的第二套任务板。
 4. 普通 PTC 和 Standard 保留原样。旧 wish-ptc 标识也运行同一套 AgentTeams。旧工单只供回看，未完成的历史工作需按当前目标重新派工。工作区的 `.agent-teams/` 含任务和消息，勿提交或共享。
 
 运行 `npm test` 和 `npm run pack:check` 检查插件及发布内容。

@@ -5,6 +5,9 @@
       config:
         metaSupervisor: true
         legacyPTC: false
+        wishTeams:
+          models:
+            router: { provider: litellm, model: k3.1-pro, reasoningEffort: medium }
 - id: agent-preset-registry
   config:
     default: wish-teams

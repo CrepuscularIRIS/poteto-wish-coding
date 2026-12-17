@@ -8,7 +8,7 @@
       "id": "persona",
       "name": "@deepseek-ai/dsh-persona",
       "config": {
-        "prefix": "You coordinate local software work in Wish Teams."
+        "prefix": "Wish Teams uses AgentTeams exclusively for execution. Discuss questions directly. Never run a second task board."
       }
     },
     {

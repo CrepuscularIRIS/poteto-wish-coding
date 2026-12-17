@@ -5971,6 +5971,19 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const registerView=()=>ctx.slots.register({name:'conversation.view',id:NS+'-collaboration-view',order:11,label:()=>L('愿望进展','Wish progress')},CollaborationPanel)
         own(typeof ctx.slots.inject==='function'?ctx.slots.inject('conversation.view',registerView):registerView())
       }catch(e){console.warn('[po06] collaboration view unavailable',e)}
+      // Both switches would otherwise control different schedulers in one menu.
+      // Scope the native row selector to this slot and this session only.
+      function TeamSelection({sessionId,useSessions,useProjection}){
+        const preset=useSessions(s=>s.byId[sessionId]?.projectionValues?.agentPreset)
+        const native=useProjection('agentTeam')
+        if(!['wish-teams','wish-ptc'].includes(preset))return null
+        return h('div',{'data-po06':'wish-team-selection',style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,padding:'8px 10px',fontSize:13}},
+          h('style',null,'[data-slot="conversation.input.model.options"]:has(>[data-po06="wish-team-selection"])>div:has(>span>button[class$="_infoButton"]):has(>button[role="switch"][class$="_toggle"]){display:none}'),
+          h('span',null,'Wish · AgentTeams'),
+          h('span',{role:'switch','aria-label':'Wish AgentTeams','aria-checked':true,'aria-disabled':true,style:{color:T(native?.enabled?'warn':'acc')}},
+            native?.enabled?L('任务板冲突','Board conflict'):L('已开启 · 锁定','On · Locked')))
+      }
+      mount('conversation.input.model.options', NS+'-team', 10, TeamSelection)
       // Keep the timeline without mounting the legacy Options UI or draft interceptors.
       mount('conversation.input.left', 'prompt-optimizer', 20, options?.legacyComposer === true ? ControlBar : AdvisorTimeline)
       mount('shell.overlay', NS + '-panel', 40, () => null)   // 面板本体在控件栏里渲染；这一条保证浮层槽可用

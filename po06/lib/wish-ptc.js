@@ -72,6 +72,33 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    scope.effect(async function*(){yield await scope.agentPresets.register(definition)})
   }
  })
+ // DSH's singular agent-team is a second scheduler. Its switch controls the
+ // whole tree, including Standard workers. Keep one board per Wish session.
+ ctx.inject(['agents','agentTeams'],scope=>{
+  if(!scope.agentTeams?.isEnabled)return
+  const restore=new WeakSet()
+  function exclusive(agent,entering=false){
+   const s=agent.session
+   if(s.header?.parentSession||s.header?.origin==='subagent')return
+   if(teamSession(s)){
+    if(!scope.agentTeams.isEnabled(agent))return
+    if(entering)restore.add(agent)
+    return scope.agentTeams.setEnabled(agent,false)
+   }
+   if(restore.delete(agent))return scope.agentTeams.setEnabled(agent,true)
+  }
+  scope.on('agent/created',({agent})=>exclusive(agent))
+  scope.on('session/event',(s,event)=>{
+   const changed=event.type==='agent-preset/selected'
+   if(!changed&&!(event.type==='team/mode'&&event.data.enabled))return
+   // Append only after the host has applied this event to its projections.
+   queueMicrotask(async()=>{
+    const agent=scope.agents.get(s.id)
+    if(agent?.session!==s)return
+    try{await exclusive(agent,changed)}catch(err){scope.logger.warn('Wish team selection failed: '+err.message)}
+   })
+  })
+ })
  let agents
  ctx.inject(['agents','subagents','tools','systemPrompt'],scope=>{
   if(!scope.agents||!scope.tools?.guard||!scope.systemPrompt)return

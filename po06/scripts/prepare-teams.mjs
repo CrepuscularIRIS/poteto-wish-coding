@@ -8,7 +8,8 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- writeFileSync(path,"import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n"+src.replace(from,to))
+ const imports="import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n"
+ writeFileSync(path,(src.startsWith(imports)?'':imports)+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
 patch('state','export async function writeTeam(stateRoot, state, commit) {',`export async function writeTeam(stateRoot, state, commit) {
@@ -22,6 +23,12 @@ patch('tools',"ctx.tools.register(Object.assign(definition, { environment: 'inde
                 return execute.call(definition, teamArguments(exec.agent.session,definition.name,args), exec);
             }
         }, {when:available});`)
+// The preset already opts in. Keep the scheduler's approval, attempt and
+// recovery rules, omit its generic opt-in, model inheritance and auto-archive.
+patch('capabilities','${TEAM_ACTIVATION_PROMPT}\\n\\n${config.captainPrompt()}', '${config.captainPrompt()}')
+patch('index','captainPrompt: () => usageSectionText(TEAM_TOOL_NAMES.join(\', \'), formatProfilesForPrompt(config.profiles)),',
+ `captainPrompt: () => usageSectionText(TEAM_TOOL_NAMES.join(', ')).split('\\n').filter(line =>
+    !line.startsWith('2. Add each needed role once;') && !line.startsWith('10. Wait for all required tasks')).join('\\n'),`)
 patch('capabilities','return agent !== undefined && states.get(agent)?.member ? TEAM_MEMBER_PROMPT : captainPrompt;',`
             if (teamMember(agent?.session)) return TEAM_MEMBER_PROMPT;
             return teamSession(agent?.session) ? captainPrompt : '';`)

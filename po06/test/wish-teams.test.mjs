@@ -18,7 +18,7 @@ test('Nanmi plan keeps approval and dependency graph, pins models independently 
  assert.deepEqual(p.plan.tasks,plan().plan.tasks)
  assert.deepEqual(p.plan.members.map(m=>m.model),['glm-5.4[1m]','deepseek-v4.1-flash','deepseek-v4.1-flash'])
  assert.equal(teamSession(session),true)
- assert.equal(teamSession({...session,header:{agentPreset:'wish-ptc'}}),false)
+ assert.equal(teamSession({...session,header:{agentPreset:'wish-ptc'}}),true)
 })
 test('reject scope conflicts, invalid paths, arbitrary models and unassigned work',()=>{
  for(const mutate of [p=>p.members[1].role='core/test',p=>p.members[0].role='../',p=>p.members[0].role='.agent-teams',p=>p.members[1].name='router',p=>p.tasks[0].assignee=undefined]){

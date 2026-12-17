@@ -1,6 +1,6 @@
 {
-  "id": "wish-ptc",
-  "name": "Wish PTC",
+  "id": "wish-teams",
+  "name": "Wish Teams",
   "description": "Kimi 协调，GLM 与 DS 并行开发。DS 补全需求、调查与审查，M4 按需建模，Codex 终验。",
   "order": 7,
   "plugins": [
@@ -8,7 +8,7 @@
       "id": "persona",
       "name": "@deepseek-ai/dsh-persona",
       "config": {
-        "prefix": "You coordinate local software work in Wish PTC."
+        "prefix": "You coordinate local software work in Wish Teams."
       }
     },
     {

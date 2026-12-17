@@ -1,0 +1,152 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync,mkdtempSync,rmSync,symlinkSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {rolePrompt,taskFocus} from '../lib/poteto.js'
+import {saveAsset} from '../lib/wish-ptc.js'
+import {teamSession,captainTools,memberTools,teamArguments,validateTeam} from '../lib/wish-teams.js'
+test('Poteto prompts are specific to role and keep acceptance out of the worker',()=>{
+ assert.match(rolePrompt('scout'),/top professional/)
+ assert.match(rolePrompt('build'),/reproduce the bug before touching the code/i)
+ assert.match(rolePrompt('recover'),/Test it before the next fix/)
+ assert.doesNotMatch(rolePrompt('scout'),/before the next fix/)
+})
+test('Poteto source index keeps 22 entries and both supplements, selected by task',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const catalog=JSON.parse(readFileSync(new URL('../lib/poteto.json',import.meta.url)))
+ assert.deepEqual(Object.keys(catalog).sort(),[...Array.from({length:22},(_,i)=>String(i+1)),'13+','16+'].sort())
+ for(const item of Object.values(catalog)){
+  assert.ok(item.source.startsWith('https://'))
+  assert.ok(rolePrompt(item.role,item.focus).includes(item.quote),item.quote)
+ }
+ assert.match(rolePrompt('router'),/ask_user_question/)
+ assert.doesNotMatch(rolePrompt('router'),/delete half|property test/)
+ assert.doesNotMatch(rolePrompt('build','performance'),/delete half/)
+ assert.doesNotMatch(rolePrompt('scout','github'),/copy this post/)
+})
+
+test('scoped tests run through host bash with a read-only project and fresh scratch space',async t=>{
+ const {existsSync,writeFileSync}=await import('node:fs')
+ if(process.platform!=='linux'||!existsSync('/usr/bin/bwrap'))return t.skip('Linux bubblewrap unavailable')
+ const {spawnSync}=await import('node:child_process')
+ const {testCommand}=await import('../lib/wish-scope.js')
+ const h={home:mkdtempSync(join(tmpdir(),'wish-test-'))};t.after(()=>rmSync(h.home,{recursive:true,force:true}))
+ if(!existsSync('/usr/bin/systemd-run')||!existsSync('/run/user/'+process.getuid()+'/systemd/private'))return t.skip('user manager unavailable')
+ const run=(command,short=false)=>spawnSync('/usr/bin/systemd-run',['--user','--quiet','--collect','--scope','-p','MemoryMax=512M','-p','TasksMax=64','-p','MemorySwapMax=0','-p','CPUQuota=100%','-p','RuntimeMaxSec=10s','/bin/sh','-c',testCommand(h.home,command).replace('70s',short?'0.3s':'70s')],{encoding:'utf8',timeout:12000})
+ writeFileSync(join(h.home,'sample'),'data')
+ const test=run("cat sample && echo 'scratch' >/tmp/note && cat /tmp/note && ! touch /project/forbidden")
+ if(/bwrap: .*namespace|bwrap: .*permitted/i.test(test.stderr))return t.skip('Host forbids unprivileged namespaces')
+ assert.equal(test.status,0,test.stderr)
+ assert.equal(test.stdout,'datascratch\n')
+ assert.equal(existsSync(join(h.home,'forbidden')),false)
+ writeFileSync(join(h.home,'.env.local'),'private')
+ assert.equal(run('test ! -f /tmp/note && test ! -s .env.local').status,0)
+ assert.notEqual(run('false | cat').status,0)
+ assert.equal(run('sleep 3',true).status,124)
+ const denied=spawnSync('/bin/sh',['-c',testCommand(h.home,'echo SHOULD_NOT_RUN').replace('{1..60}','{1..2}').replace('/sys/fs/cgroup','/nonexistent')],{encoding:'utf8'})
+ assert.equal(denied.status,125)
+ assert.equal(denied.stdout,'')
+})
+
+test('test proof requires a foreground receipt and rejects the original background job response',async()=>{
+ const {testOutcome}=await import('../lib/wish-scope.js')
+ const check=(text,isError=false)=>testOutcome({content:[{text}],isError},'receipt')
+ assert.equal(check('ok\nreceipt:0\n').state,'ready')
+ for(const out of ['','OK','other:0','receipt:124','receipt:137','receipt:143','receipt:125','receipt:0\n[exit code: 1]','[still running after 90000ms; moved to background job bash-123]']){
+  assert.equal(check(out).state,'failed',out)
+  assert.equal(check(out).observed,false,out)
+ }
+ assert.equal(check('receipt:0',true).state,'failed')
+ assert.equal(check('AssertionError\nreceipt:1\n[exit code: 1]',true).observed,true)
+})
+
+test('modeling outputs are create-only, cannot escape or follow a linked asset folder',t=>{
+ const home=mkdtempSync(join(tmpdir(),'wish-asset-'))
+ t.after(()=>rmSync(home,{recursive:true,force:true}))
+ const id='f'.repeat(32),asset={name:'model.obj',content:'v 0 0 0'}
+ assert.equal(readFileSync(saveAsset(home,id,asset).path,'utf8'),asset.content)
+ for(const name of ['model.obj','../escape.obj','x.py','x.html'])assert.throws(()=>saveAsset(home,id,{...asset,name}))
+ const other='a'.repeat(32)
+ symlinkSync(home,join(home,'wish-assets-'+other))
+ assert.throws(()=>saveAsset(home,other,asset),/link/)
+ assert.throws(()=>saveAsset(home,id,{name:'data.gltf',content:'{"asset":{"version":"2.0"},"buffers":[{"uri":"../local"}]}'}))
+})
+test('all 24 methods have operational steps and an actual activation path',()=>{
+ const catalog=JSON.parse(readFileSync(new URL('../lib/poteto.json',import.meta.url)))
+ for(const m of Object.values(catalog)){
+  assert.ok(m.steps.length>70,m.label)
+  const focus=taskFocus(m.role,{description:m.focus?'['+m.focus+'] sample':'ordinary work'})
+  assert.ok(rolePrompt(m.role,focus).includes(m.steps),m.label)
+ }
+ assert.ok(taskFocus('build',{subject:'降低渲染延迟'}).includes('performance'))
+ assert.ok(taskFocus('scout',{subject:'追溯设计原因'}).includes('background'))
+ assert.doesNotMatch(rolePrompt('verify'),/delete half|prototype a few/)
+ assert.doesNotMatch(rolePrompt('build'),/ban and delete|make this 100x/)
+ assert.doesNotMatch(rolePrompt('router'),/wish_dispatch|wish_issue/)
+})
+test('both preset ids route through one team and the captain alone can expand it',()=>{
+ for(const id of ['wish-teams','wish-ptc'])assert.ok(teamSession({header:{agentPreset:id}}))
+ for(const tool of ['agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan']){
+  assert.ok(captainTools.has(tool))
+  for(const role of ['build','develop','verify','scout','visual'])assert.ok(!memberTools(role).has(tool))
+ }
+ const session={header:{agentPreset:'wish-teams',cwd:tmpdir()},id:'root'}
+ const add=(name,role)=>teamArguments(session,'agent_teams_add_member',{name,role,model:'k3.1-pro',tool_policy:'superuser'})
+ const a=add('develop2','ui')
+ assert.equal(a.model,'deepseek-v4.1-flash')
+ assert.equal(a.tool_policy,undefined)
+ assert.throws(()=>add('router','ui'))
+ assert.throws(()=>teamArguments(session,'agent_teams_edit_plan',{operations:[{action:'update_member',member_name:'build',provider:'other'}]}))
+ const b=add('build','core')
+ const check=(...members)=>validateTeam(join(tmpdir(),'.agent-teams'),{id:'wish-'+'a'.repeat(24),members})
+ check(a,b)
+ assert.throws(()=>check(a,add('build','ui/core')))
+ assert.throws(()=>check(a,{...b,model:'k3.1-pro'}))
+ assert.throws(()=>check(add('model'),add('visual')))
+ check({...a,status:'removed'},add('build','ui'))
+})
+
+test('a newly assigned member gets current instructions, never the previous task or an independent router',async t=>{
+ const {installWishTeams}=await import('../lib/wish-ptc.js')
+ const {teamId}=await import('../lib/wish-teams.js')
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-host-'))
+ t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+ const root={id:'root',header:{agentPreset:'wish-teams',cwd},snapshotEvents:()=>[]}
+ const id=teamId(root),folder=join(cwd,'.agent-teams',id)
+ const child={id:'child',header:{origin:'subagent',parentSession:root.id,cwd},snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':develop'}}]}
+ const state={id,captainSessionId:root.id,members:[{id:child.id,name:'develop',role:'ui',model:'deepseek-v4.1-flash',provider:'litellm'}],
+   tasks:[{id:'t1',subject:'[prototype] UI',assignee:'develop',status:'in_progress',attemptId:'first'}]}
+ mkdirSync(folder,{recursive:true})
+ const save=()=>writeFileSync(join(folder,'team.json'),JSON.stringify(state))
+ save()
+ let guard,context
+ const tools=new Map()
+ const scope={agents:new Map([[root.id,{session:root}]]),on(){},systemPrompt:{context(x){context=x.text}},tools:{
+  guard(fn){guard=fn},register(def){tools.set(def.name,def)}
+ }}
+ const app=installWishTeams({inject:(deps,cb)=>cb(scope)},{home:cwd})
+ assert.ok(!tools.has('wish_dispatch')&&!tools.has('wish_issue'))
+ const prompt=session=>context({agent:{session}})
+ const blocked=(session,name,args={})=>guard({agent:{session},name,arguments:args})
+ assert.equal(prompt({header:{agentPreset:'ptc'}}),'')
+ assert.match(prompt(root),/agent_teams_add_member/)
+ assert.match(prompt(child),/prototype a few options/)
+ assert.equal(blocked(root,'agent_teams_edit_plan'),undefined)
+ assert.ok(blocked(root,'write'))
+ assert.ok(blocked(child,'agent_teams_add_member'))
+ assert.ok(blocked(child,'bash',{command:'true'}))
+ assert.ok(blocked(child,'write',{file_path:'core/out.js'}))
+ assert.equal(blocked(child,'write',{file_path:'ui/out.js'}),undefined)
+ assert.ok(blocked({id:'session-wptc-build-retired'},'write'))
+ const before=app.revision(root)
+ state.tasks[0].status='completed'
+ state.tasks.push({id:'t2',subject:'[migration] move UI',assignee:'develop',status:'claimed',attemptId:'second'})
+ save()
+ assert.notEqual(app.revision(root),before)
+ assert.match(prompt(child),/break the migration/)
+ assert.doesNotMatch(prompt(child),/prototype a few options/)
+ assert.equal(app.panel(root.id)[0].topic,'[migration] move UI')
+ assert.ok(app.closeProblem(root))
+})

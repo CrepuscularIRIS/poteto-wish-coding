@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {teamId,teamRevision} from '../lib/wish-teams.js'
 import {runIndependentProbe} from '../lib/advisor-investigation.js'
 test('reject invalid or ambiguous sequences before launch',async()=>{
  const a={tool:'click',arguments:{name:'ok'}}
@@ -75,6 +76,11 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   session.header.agentPreset='standard'
   assert.equal(close(),undefined);await denied()
   session.header.agentPreset='wish-ptc'
+  const teamDir=join(home,'.agent-teams',teamId(session))
+  mkdirSync(teamDir,{recursive:true})
+  const state={id:teamId(session),captainSessionId:session.id,members:[],tasks:[{status:'completed',output:'tested'}]}
+  const save=()=>writeFileSync(join(teamDir,'team.json'),JSON.stringify(state))
+  save()
   await denied()
   assert.match(close(),/consult_task/)
   add('turn/end');await denied()
@@ -115,23 +121,17 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   writeFileSync(path,JSON.stringify({goalRevision:1,acceptanceSurface:'browser',id:'ok',codexThreadId:'thread',reviewStatus:'no-findings',pending:[],sources,uiEvidence:[{surface:'browser',action:'click',before:'a',after:'b'}]}))
   assert.equal(close(),undefined)
   await denied()
-  // Repeat the positive and stale paths with a real Wish board in this temporary home.
-  session.header.agentPreset='wish-ptc'
-  const wishHooks={}
-  let childId
-  installWish({agents,tools,effect,systemPrompt:{context(){}},on:(name,fn)=>{wishHooks[name]=fn},
-    subagents:{async startActivation(spec){childId=spec.childId}}})
-  exec.agent.id=session.id
-  const dispatch=defs.get('wish_dispatch')
-  const started=await dispatch.execute({topic:'demo',role:'build',task:'test demo'},exec)
-  assert.equal(started.state,'running')
-  assert.match(close(),/outstanding/)
-  add('user/message',{source:{kind:'subagent-settled',senderSessionId:childId,stopReason:'completed'},content:[{type:'text',text:'tested'}]})
-  wishHooks['session/event'](session,events.at(-1))
-  const tickets=(await defs.get('wish_tasks').execute({},exec)).tickets
-  assert.equal(tickets[0].state,'ready')
-  assert.match(close(),/already dispatched/,'old receipt has no ticket revision')
-  const wishRevision=createHash('sha256').update(JSON.stringify([tickets])).digest('hex').slice(0,32)
+  // Replay acceptance against real workspace state, never against retired tickets.
+  session.header.agentPreset='wish-teams'
+  installWish({agents,tools,effect,systemPrompt:{context(){}},on(){}})
+  assert.ok(!defs.has('wish_dispatch'))
+  state.tasks[0].status='in_progress'
+  save()
+  assert.match(close(),/Resolve open/)
+  state.tasks[0].status='completed'
+  save()
+  assert.match(close(),/already dispatched/,'old receipt has no team revision')
+  const wishRevision=teamRevision(session)
   const valid={goalRevision:1,acceptanceSurface:'browser',id:'ok',codexThreadId:'thread',reviewStatus:'no-findings',pending:[],sources,wishRevision,uiEvidence:[{surface:'browser',action:'click',before:'a',after:'b'}]}
   for(const stale of [{wishRevision:'prior'},{uiEvidence:[]},{pending:['missing evidence']},{reviewStatus:'findings'}]){
     writeFileSync(path,JSON.stringify({...valid,...stale}))

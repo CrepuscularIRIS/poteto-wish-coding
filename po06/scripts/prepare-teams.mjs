@@ -8,16 +8,18 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- writeFileSync(path,"import {teamSession,teamMember,teamPlan} from './wish-teams.js';\n"+src.replace(from,to))
+ writeFileSync(path,"import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n"+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
+patch('state','export async function writeTeam(stateRoot, state, commit) {',`export async function writeTeam(stateRoot, state, commit) {
+    validateTeam(stateRoot, state);`)
 patch('tools',"ctx.tools.register(Object.assign(definition, { environment: 'independent', host: 'independent' }));",`
         const execute = definition.execute;
         const available = ({agent}) => teamSession(agent?.session) || !!teamMember(agent?.session);
         ctx.tools.register({...definition, environment: 'independent', host: 'independent',
             execute(args, exec) {
                 if (!available(exec)) throw Error('Wish Teams required');
-                return execute.call(definition, definition.name === 'agent_teams_create' ? teamPlan(exec.agent.session,args) : args, exec);
+                return execute.call(definition, teamArguments(exec.agent.session,definition.name,args), exec);
             }
         }, {when:available});`)
 patch('capabilities','return agent !== undefined && states.get(agent)?.member ? TEAM_MEMBER_PROMPT : captainPrompt;',`

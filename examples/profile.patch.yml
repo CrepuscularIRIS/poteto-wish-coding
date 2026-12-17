@@ -3,27 +3,21 @@
 # Replace model IDs and providers with models already configured in your DSH.
 - id: agent-preset-registry
   config:
-    default: wish-ptc
+    default: wish-teams
+- id: agent-teams
+  config:
+    maxMembers: 7
+    memberMaxDepth: 0
+    slashCommand: false
 - id: dsh-wish-specializer
   name: "@dsh-external/dsh-wish-specializer"
   config:
     metaSupervisor: true
     legacyPTC: false
-    # Wish PTC uses independent native sessions. These slots never select an interpreter.
-    wishPTC:
-      autoAdvice: true
-      autoParallel: true
-      autoRecovery: true
+    # Member routes are shared with the adapter via po06/lib/wish-teams.js.
+    wishTeams:
       models:
         router: { provider: litellm, model: k3.1-pro }
-        build: { provider: litellm, model: 'glm-5.4[1m]' }
-        develop: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
-        investigate: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
-        scout: { provider: litellm, model: deepseek-v4.1-flash }
-        verify: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
-        recover: { provider: litellm, model: deepseek-v4.1-flash, reasoningEffort: high }
-        visual: { provider: litellm, model: MiniMax-M4 }
-        model: { provider: litellm, model: MiniMax-M4 }
     codexReview:
       binary: /usr/lib/chatgpt/resources/codex
       model: gpt-6.3-astra

@@ -3643,7 +3643,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const tick = () => {
           apiGet('/preset?via=watch&light=1&session=' + encodeURIComponent(sessionId)).then((r) => {
             if (stopped || !r || r.ok !== true) return
-            setDirectSession(r.preset==='wish-ptc'?sessionId:null)
+            setDirectSession(['wish-teams','wish-ptc'].includes(r.preset)?sessionId:null)
             const at = r.presetAt || null
             if (!seen.armed) { seen.armed = true; seen.at = at; return }
             if (!at || at === seen.at) return

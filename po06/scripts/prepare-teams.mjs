@@ -8,7 +8,7 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- const imports="import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n"
+ const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n":''
  writeFileSync(path,(src.startsWith(imports)?'':imports)+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
@@ -23,6 +23,26 @@ patch('tools',"ctx.tools.register(Object.assign(definition, { environment: 'inde
                 return execute.call(definition, teamArguments(exec.agent.session,definition.name,args), exec);
             }
         }, {when:available});`)
+// Keep the grant separate through profile normalization, staged editing and
+// live expansion. Upstream role remains the member's human-readable brief.
+const rootField="writeRoot: { type: 'string', description: 'For build/develop only. One project-relative path, e.g. citadel/. Never include prose. Disjoint from other writers.' }"
+const roleField="role: { type: 'string', description: 'Optional human-readable responsibility. Does not grant access.' }"
+for(const [file,from,to] of [
+ ['tools',"name: { type: 'string', required: true }, role: { type: 'string' },",
+          "name: { type: 'string', required: true }, "+roleField+", "+rootField+","],
+ ['tools',"role: { type: 'string', description: 'Role of the member (e.g. researcher, engineer, reviewer).' },",roleField+", "+rootField+","],
+ ['tools',"role: { type: 'string', description: 'Optional member role.' },",roleField+", "+rootField+","],
+ ['snapshot',"role: member.role ?? '',","role: member.role ?? '', ...member.writeRoot && { writeRoot: member.writeRoot },"],
+ ['client','children: role || t("plan.member.roleFallback")','children: member.writeRoot ? "writeRoot = "+member.writeRoot+" · "+role : role || t("plan.member.roleFallback")'],
+ ['profiles',"const MEMBER_KEYS = ['name', 'role',","const MEMBER_KEYS = ['name', 'role', 'writeRoot',"],
+ ['profiles',"omitUndefined({ name, role, provider, model, reasoningEffort,","omitUndefined({ name, role, writeRoot: raw.writeRoot, provider, model, reasoningEffort,"],
+ ['tools','role: template.role,','role: template.role, ...template.writeRoot !== undefined && { writeRoot: template.writeRoot },'],
+ ['tools','role: args.role,','role: args.role, ...args.writeRoot !== undefined && { writeRoot: args.writeRoot },'],
+ ['tools','role: operation.role ?? member.role,','role: operation.role ?? member.role, writeRoot: operation.writeRoot,'],
+ ['tools','member.role = trimmedOptional(mutation.role);',
+  'if (mutation.writeRoot !== undefined) member.writeRoot = mutation.writeRoot;\n                    member.role = trimmedOptional(mutation.role);'],
+ ['tools','${member.name} [${member.role}]','${member.name} [${member.role}]${member.writeRoot ? " writeRoot="+member.writeRoot : ""}'],
+])patch(file,from,to)
 // The preset already opts in. Keep the scheduler's approval, attempt and
 // recovery rules, omit its generic opt-in, model inheritance and auto-archive.
 patch('capabilities','${TEAM_ACTIVATION_PROMPT}\\n\\n${config.captainPrompt()}', '${config.captainPrompt()}')

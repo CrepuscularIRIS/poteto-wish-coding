@@ -202,7 +202,10 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    if(retired(s))return 'Historical Wish worker has no execution rights.'
    const args=exec.arguments||{}
    if(teamMember(s)){
-    if(!memberAccess(s,exec.name,args,tests,exec.callId))return 'Outside assigned team role, path or active task.'
+    if(!memberAccess(s,exec.name,args,tests,exec.callId)){
+     if(['write','edit'].includes(exec.name))return 'Write denied. Stop retrying. Report the path to the captain. Check active ownership, member.writeRoot, task inScope and exclusions. A role description grants no access.'
+     return 'Outside assigned team role, path or active task.'
+    }
     if(exec.name==='agent_teams_update_task')return completionProblem(s,args,proof)
     return
    }

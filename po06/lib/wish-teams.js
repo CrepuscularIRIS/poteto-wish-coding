@@ -31,27 +31,70 @@ function safeRoot(cwd,id){
  }
  return join(base,'.agent-teams',id,'team.json')
 }
+// Only unambiguous legacy path tokens may act as grants. Never search prose for a directory.
+function writeRoot(cwd,m){
+ const legacy=!Object.hasOwn(m,'writeRoot')
+ const value=legacy?m.role:m.writeRoot
+ if(value==='.')return '.'
+ const invalid=()=>Error('Set writeRoot to one relative path, e.g. "citadel/". Keep the description in role.')
+ if(typeof value!=='string'||!value.trim()||value!==value.trim()||isAbsolute(value)||
+    /[，；。：,;:\n\r]/u.test(value)||legacy&&(!/^[\w.@+/-]+$/.test(value)||/^(writer|engineer|developer|implementer|build|develop|worker)$/i.test(value)))throw invalid()
+ try{return checkedPath(cwd,value)}catch{throw invalid()}
+}
+function within(root,path){return root==='.'||contains(root,path)}
+function assignment(cwd,members,task){
+ const m=members.find(x=>x.name===task.assignee&&x.status!=='removed')
+ if(!m||!writer(role(m.name))){
+  if(['implementation','repair'].includes(task.kind))throw Error('Assign implementation and repair to build or develop. Use recover for read-only diagnosis.')
+  return
+ }
+ const root=writeRoot(cwd,m)
+ for(const path of task.inScope||[]){
+  const file=path==='./'||path==='.'?'.':checkedPath(cwd,path)
+  if(!within(root,file))throw Error('Task inScope exceeds '+m.name+' writeRoot '+root+'. Split the task or choose the correct owner.')
+ }
+}
+function taskPermits(cwd,task,file){
+ const matches=pattern=>{
+  if(pattern==='./'||pattern==='.')return true
+  const path=checkedPath(cwd,pattern)
+  return pattern.endsWith('/')?contains(path,file):path===file
+ }
+ if(file.split('/').includes('secrets')||file.split('/').at(-1).startsWith('id_rsa'))return false
+ return (!task.inScope?.length||task.inScope.some(matches))&&!task.outOfScope?.some(matches)
+}
 function scopes(cwd,members){
  members=members.filter(m=>m.status!=='removed')
  const roots=new Map()
- let assets=0
+ let assets=0,writers=0
  for(const m of members){
   const r=role(m.name)
   if(!Object.hasOwn(routes,r)||!/^([a-z]+)\d*$/.test(m.name))throw Error('Use Wish member names, e.g. build1, develop1, verify')
   if(specialty(r)&&++assets>1)throw Error('Use only one M4 specialist')
-  if(!writer(r))continue
-  if(!m.role||isAbsolute(m.role))throw Error('Writer role must be a project-relative file or directory')
-  const root=m.role==='.'?'':checkedPath(cwd,m.role)
-  if([...roots.values()].some(path=>!root||!path||contains(path,root)||contains(root,path)))throw Error('Assign disjoint writer paths via member.role')
+  if(!writer(r)){
+   if(m.writeRoot!==undefined)throw Error('This role is read-only for project files')
+   continue
+  }
+  writers++
+  let root
+  try{root=writeRoot(cwd,m)}catch(err){
+   // Old, already-spawned members may have only a prose role. They have
+   // no grant, but must not block unrelated writers or team recovery.
+   if(m.id&&!Object.hasOwn(m,'writeRoot'))continue
+   throw err
+  }
+  if([...roots.values()].some(path=>within(path,root)||within(root,path)))throw Error('Assign disjoint writer paths via writeRoot')
   roots.set(m.name,root)
  }
- if(roots.size>4||members.length-roots.size>3)throw Error('Limit the roster to four writers and three other members')
+ if(writers>4||members.length-writers>3)throw Error('Limit the roster to four writers and three other members')
  return roots
 }
-function routedMember({name,role:scope}){
+function routedMember(cwd,m){
+ const {name}=m
  const r=role(name)
  if(!Object.hasOwn(routes,r))throw Error('Use a Wish member name such as build, develop2 or verify')
- return {name,role:writer(r)?scope:r,provider:'litellm',model:routes[r],...(!specialty(r)&&{reasoning_effort:'high'})}
+ if(!writer(r)&&m.writeRoot!==undefined)throw Error('This role is read-only for project files')
+ return {name,role:m.role?.trim()||r,...writer(r)&&{writeRoot:writeRoot(cwd,m)},provider:'litellm',model:routes[r],...(!specialty(r)&&{reasoning_effort:'high'})}
 }
 // Check the resulting roster under AgentTeams' own write lock, including UI mutations.
 export function validateTeam(root,team){
@@ -59,6 +102,9 @@ export function validateTeam(root,team){
  const cwd=dirname(root)
  safeRoot(cwd,team.id)
  scopes(cwd,team.members)
+ for(const task of team.tasks||[]){
+  if(['pending','claimed','in_progress'].includes(task.status)&&!task.reassigning)assignment(cwd,team.members,task)
+ }
  for(const m of team.members){
   if(m.status==='removed')continue
   if(m.provider!=='litellm'||m.model!==routes[role(m.name)]||m.toolPolicy||m.executionPrompt)
@@ -68,17 +114,31 @@ export function validateTeam(root,team){
 export function teamArguments(s,tool,args){
  if(tool==='agent_teams_create')return teamPlan(s,args)
  if(tool==='agent_teams_add_member'){
-  const member=routedMember(args)
+  const member=routedMember(s.header.cwd,args)
   scopes(s.header.cwd,[member])
   return member
  }
  if(tool==='agent_teams_edit_plan'){
-  for(const op of args.operations){
-   if(op.action==='update_member'&&Object.keys(op).some(k=>!['action','member_name','role'].includes(k)))throw Error('Change the role path only. Routes are fixed by member name.')
+  const operations=args.operations.map(op=>{
+   if(op.action==='update_member'){
+    if(Object.keys(op).some(k=>!['action','member_name','role','writeRoot'].includes(k)))throw Error('Change role or writeRoot only. Routes are fixed by member name.')
+    if(Object.hasOwn(op,'writeRoot')){
+     if(!writer(role(op.member_name)))throw Error('This role is read-only for project files')
+     return {...op,writeRoot:writeRoot(s.header.cwd,op)}
+    }
+   }
    if((op.action==='add_task'||op.assignee!==undefined)&&!op.assignee?.trim())throw Error('Assign one named member')
-  }
+   return op
+  })
+  return {...args,operations}
  }
- if(['agent_teams_create_task','agent_teams_reassign_task'].includes(tool)&&(!args.assignee?.trim()||args.assignee.trim()==='captain'))throw Error('Assign one named worker')
+ if(['agent_teams_create_task','agent_teams_reassign_task'].includes(tool)){
+  const assignee=args.assignee?.trim()
+  if(!assignee||assignee==='captain')throw Error('Assign one named worker')
+  const team=teamState(s)
+  const task=tool==='agent_teams_create_task'?args:team?.tasks.find(t=>t.id===args.task_id)
+  if(task&&team)assignment(s.header.cwd,team.members,{...task,assignee})
+ }
  if(tool==='agent_teams_remove_member'){
   const t=teamState(s)
   if(!t||t.tasks.some(x=>x.assignee===args.name?.trim()&&['pending','claimed','in_progress'].includes(x.status)))throw Error('Reassign unfinished work before removing a member')
@@ -89,8 +149,8 @@ export function teamPlan(s,args){
  const plan=args.plan,name=teamId(s)
  safeRoot(s.header.cwd,name)
  if(!teamSession(s)||!plan?.tasks?.length||!plan.members?.length||args.profile)throw Error('Use one inline AgentTeams plan in Wish Teams')
- scopes(s.header.cwd,plan.members)
- const members=plan.members.map(routedMember)
+ const members=plan.members.map(m=>routedMember(s.header.cwd,m))
+ scopes(s.header.cwd,members)
  if(plan.tasks.some(t=>!members.some(m=>m.name===t.assignee)))throw Error('Assign each task to one named member')
  return {...args,name,approval:args.approval??'required',plan:{...plan,members}}
 }
@@ -128,7 +188,12 @@ export function memberAccess(s,name,args={},tests,callId){
  try{
   const cwd=s.header.cwd
   if(readers.includes(name))return canRead(cwd,null,name,args)
-  if(name==='write'||name==='edit')return canEdit(cwd,scopes(cwd,t.members).get(m.name),args)
+  if(name==='write'||name==='edit'){
+   const root=scopes(cwd,t.members).get(m.name)
+   if(!root||!canEdit(cwd,root==='.'?'':root,args))return false
+   const active=t.tasks.filter(x=>x.assignee===m.name&&!x.reassigning&&['claimed','in_progress'].includes(x.status))
+   return active.length===1&&taskPermits(cwd,active[0],checkedPath(cwd,args.file_path))
+  }
   if(rea.includes(name))return isAbsolute(args.path)&&Object.keys(args).every(k=>['path','detail'].includes(k))&&(!args.detail||args.detail==='summary')&&!!checkedPath(cwd,args.path)&&statSync(args.path).isFile()
   if(name==='bash'){
    const test=tests?.get(callId)

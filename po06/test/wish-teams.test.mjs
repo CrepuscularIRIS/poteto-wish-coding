@@ -76,3 +76,55 @@ test('one optional M4, REA on GLM, no router model or custom policies via inline
  a.plan.members.push({name:'model'})
  assert.throws(()=>teamPlan(session,a),/M4/)
 })
+
+test('writeRoot is independent of prose on creation, expansion and staged edits',async()=>{
+ const {teamArguments,validateTeam}=await import('../lib/wish-teams.js')
+ const prose='写入者；项目相对写入范围为 citadel/；负责机制与测试。'
+ const input=plan()
+ input.plan.members[0].role=prose
+ assert.throws(()=>teamPlan(session,input),/writeRoot/)
+ const add=args=>teamArguments(session,'agent_teams_add_member',args)
+ assert.throws(()=>add({name:'build3',role:prose}),/writeRoot/)
+ assert.throws(()=>add({name:'build3',role:'engineer'}),/writeRoot/)
+ for(const bad of [prose,'../','/tmp','./.agent-teams','',null,'core/../ui']){
+  assert.throws(()=>add({name:'build3',role:'.',writeRoot:bad}))
+ }
+ assert.throws(()=>add({name:'recover',writeRoot:'citadel'}),/read-only/)
+ input.plan.members[0].writeRoot='citadel/'
+ const p=teamPlan(session,input)
+ const m=p.plan.members[0]
+ assert.equal(m.role,prose)
+ assert.equal(m.writeRoot,'citadel')
+ assert.equal(add({name:'develop2',role:'界面打磨',writeRoot:'web/ui'}).writeRoot,'web/ui')
+ assert.equal(add({name:'build',role:'core'}).writeRoot,'core')
+ const edit=op=>teamArguments(session,'agent_teams_edit_plan',{operations:[Object.freeze({action:'update_member',member_name:'build',...op})]})
+ assert.equal(edit({role:'再次说明职责',writeRoot:'lib/'}).operations[0].writeRoot,'lib')
+ assert.throws(()=>edit({writeRoot:'../x'}))
+ const validate=members=>validateTeam(join(cwd,'.agent-teams'),{id:p.name,members})
+ assert.throws(()=>validate([m,add({name:'develop',role:'UI',writeRoot:'citadel/src'})]),/disjoint/)
+})
+
+test('historical prose is inert, active task cannot grant access outside the approved member or task',async()=>{
+ const {teamArguments,validateTeam}=await import('../lib/wish-teams.js')
+ const s={...session,id:'recovery'}
+ const id=teamId(s),folder=join(cwd,'.agent-teams',id)
+ mkdirSync(folder,{recursive:true})
+ const add=args=>teamArguments(s,'agent_teams_add_member',args)
+ const m={...add({name:'build3',role:'基座实现',writeRoot:'citadel'}),id:'live',status:'working'}
+ const old={...m,name:'build2',role:'写入者；仅限 citadel/，负责基座。',id:'idle',status:'idle'}
+ delete old.writeRoot
+ const task={id:'t4',kind:'implementation',status:'in_progress',assignee:m.name,inScope:['citadel/src/'],outOfScope:['citadel/src/frozen/']}
+ const team={id,captainSessionId:s.id,members:[old,{...old,id:'idle2',name:'build'},m,add({name:'recover'}),add({name:'scout'}),add({name:'verify'})],tasks:[task]}
+ validateTeam(join(cwd,'.agent-teams'),team)
+ writeFileSync(join(folder,'team.json'),JSON.stringify(team))
+ const child={id:m.id,header:{cwd,parentSession:s.id},snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':build3'}}]}
+ const can=file_path=>memberAccess(child,'write',{file_path})
+ assert.ok(can('citadel/src/schema.js'))
+ for(const path of ['citadel/src/frozen/a','citadel/docs/a','citadel/src/../a','citadel/src/.env','citadel/src/secrets/private','citadel/src/id_rsa','citadel2/a','Game/a'])assert.ok(!can(path),path)
+ const move=assignee=>teamArguments(s,'agent_teams_reassign_task',{task_id:'t4',assignee})
+ assert.throws(()=>move('recover'),/build|develop/)
+ assert.throws(()=>move('build2'),/writeRoot/)
+ assert.throws(()=>teamArguments(s,'agent_teams_create_task',{kind:'implementation',assignee:'recover'}),/build|develop/)
+ assert.throws(()=>teamArguments(s,'agent_teams_create_task',{kind:'implementation',assignee:'build3',inScope:['other/']}),/writeRoot/)
+ assert.equal(move('build3').assignee,'build3')
+})

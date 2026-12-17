@@ -9,7 +9,7 @@ Kimi 直接回答讨论。明确的开发请求按可独立验收的结果划分
 ## 按任务组织团队
 
 - 一次 agent_teams_create 提交 plan.members 和 plan.tasks。每项任务指定 assignee、预期结果和验收办法。默认先展示计划，用户可要求自动执行。待确认时不启动成员。通过聊天确认时引用后续消息中的确认文字。
-- 以成员名选择分工，数字后缀表示同类多名成员。build 负责核心实现，develop 同时打磨独立界面或测试。role 填唯一可写相对目录或文件。单个写入者可以用点号表示整个项目。最多四名写入者和三名其他成员，最多一名 M4。共用一个项目，不自动创建 worktree。
+- 以成员名选择分工，数字后缀表示同类多名成员。build 负责核心实现，develop 同时打磨独立界面或测试。role 写职责，writeRoot 单独填唯一可写相对目录或文件，例如 `{"name":"build","role":"机制基座","writeRoot":"citadel/"}`。旧计划仍识别纯路径 role。任务的 inScope 只能收窄权限，outOfScope 一律禁止。实现和修复必须交给 build 或 develop。权限失败先核对路径，再重派原任务。单个写入者可以用点号表示整个项目。最多四名写入者和三名其他成员，最多一名 M4。共用一个项目，不自动创建 worktree。
 - 只有真正的前置条件才列入 dependencies。开发者先商定接口，独立部分直接开始。需要查证时使用 scout，需要复现时用 investigate。只有出现偏离、矛盾或重复失败时才安排 recover。verify 在依赖完成后运行真实检查。rea 仅做本地制品摘要。model 和 visual 只创建新资产。
 - 新需求到来时复用团队。先检查已有成员，缺人时调用 agent_teams_add_member，然后 agent_teams_create_task。用 agent_teams_edit_plan 修改计划，用 agent_teams_reassign_task 处理未完成的任务。先转派未完成工作，再移除闲置成员。成员用 agent_teams_send_message 发送证据，不能创建下级团队。
 - 每次更新使用当前 attempt_id。成员必须提供完成证据。两个相同测试失败后，工具提示开发者向队长请求独立调查或纠偏。由队长按需增员，后台没有额外的模型轮询。

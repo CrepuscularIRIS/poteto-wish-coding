@@ -29,7 +29,8 @@ test('one Desktop handoff uses plain language, no follow-ups and checks project,
   const binary=join(root,'fixture.cjs')
   writeFileSync(binary,`#!/usr/bin/env node
 const assert=require('node:assert/strict')
-let sends=0,model,turns=[]
+let sends=0,model,turns=[],target
+const variation=()=>require('node:fs').existsSync(__dirname+'/variation')?require('node:fs').readFileSync(__dirname+'/variation','utf8'):''
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
  const {id,method,params:p}=JSON.parse(line)
  if(!id)return
@@ -53,7 +54,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   const args=p.arguments
   let value
   if(p.tool==='list_projects')value={projects:[{projectKind:'local',projectId:'A',hostId:'local',rootPaths:[__dirname]}]}
+  if(p.tool==='read_thread'){
+   value={thread:{id:'existing',hostId:'local',status:{type:variation()==='busy'?'active':'idle'},title:'DSH 验收 · prior',cwd:__dirname,model,reasoningEffort:'medium'}}
+  }
   if(['create_thread','send_message_to_thread'].includes(p.tool)){
+   target=args.threadId||'visible'
    assert.equal(++sends,1)
    require('node:fs').appendFileSync(__dirname+'/dispatches','1')
    if(model==='ambiguous')return console.log(JSON.stringify({id,result:{isError:true}}))
@@ -61,10 +66,17 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
    assert.match(args.prompt,/main.js/);assert.match(args.prompt,/玩家/);assert.match(args.prompt,/^Review our process against my original goal,/);assert.ok(args.prompt.length<550)
    assert.doesNotMatch(args.prompt,/review_probe|review_inspect|requests|JSON|should not leak|sha256/i)
    if(p.tool==='create_thread')assert.equal(args.target.projectId,'A')
+   else if(target==='existing')assert.match(args.prompt,/新工单/)
    else assert.equal(args.threadId,'visible')
-   value={threadId:'visible',hostId:'local'}
+   value={threadId:target,hostId:'local'}
   }
-  if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:'one'}}
+  if(p.tool==='wait_threads'){
+   if(!sends)value={polls:[{cursor:'before',thread:{id:'existing',status:{type:'idle'}},latestTurn:{id:variation()==='user'?'other':'previous',status:'completed'}}]}
+   else if(target==='existing'){
+    assert.equal(args.targets[0].afterCursor,'before')
+    value={wake:{reason:'turnCompleted',turnId:variation()==='stale'?'previous':'current'}}
+   }else value={wake:{reason:'turnCompleted',turnId:'one'}}
+  }
   if(p.tool==='move_thread_to_project'){
    if(model==='sidebar-failure')return console.log(JSON.stringify({id,result:{isError:true}}))
    assert.equal(turns.length,1);assert.equal(args.projectId,'A');assert.equal(args.threadId,'visible')
@@ -72,7 +84,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   }
   result={content:[{text:JSON.stringify(value)}]}
  }
- if(method==='thread/read'){
+ if(method==='thread/turns/list'){
+  assert.equal(p.limit,1);assert.equal(p.itemsView,'full');assert.equal(p.threadId,'existing')
+  result={data:[{id:'current',status:'completed',items:[
+   {type:'functionCallOutput',namespace:'codex_app',name:'send_message_to_thread',output:'<source_thread_id>'+(variation()==='foreign'?'someone':'launcher')+'</source_thread_id>'},
+   {type:'agentMessage',text:'需修复：new result'}]}]}
+ }
+ if(method==='thread/read'&&p.threadId==='existing'){
+  assert.equal(p.includeTurns,false)
+  result={thread:{cwd:__dirname,model,reasoningEffort:'medium',turns:[]}}
+ }else if(method==='thread/read'){
   assert.equal(p.threadId,'visible')
   turns.push({id:'one',status:'completed',items:[
     {id:'cmd',type:'commandExecution',status:'completed',exitCode:0,command:'node main.js',aggregatedOutput:'ok'},
@@ -123,6 +144,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   await assert.rejects(review(),/approval-settings-mismatch/)
   run.cfg.model='other'
   await assert.rejects(review(),/settings-mismatch/)
+  run.cfg.model='gpt-6.3-astra'
+  writeFileSync(join(root,'a'.repeat(32)+'.json'),JSON.stringify({codexProjectId:'A',codexThreadId:'existing',nativeTurnId:'previous',
+    approvalsReviewer:'auto_review',model:run.cfg.model,effort:'medium'}))
+  for(const v of ['current','stale','foreign','user','busy']){
+   writeFileSync(join(root,'variation'),v)
+   run.attemptPath=join(root,v+'.attempt')
+   const prior=count()
+   if(v==='stale'||v==='foreign')await assert.rejects(review(),new RegExp(v+'-turn'))
+   else{
+    const result=await review()
+    assert.equal(run.codexThreadId,v==='current'?'existing':'visible')
+    assert.equal(result.reviewStatus,v==='current'?'findings':'no-findings')
+    if(v==='current')assert.equal(result.independentInspection.turnId,'current')
+   }
+   await assert.rejects(review(),/already-dispatched/)
+   assert.equal(count(),prior+1)
+  }
+  delete run.attemptPath
   chmodSync(root,0o755)
   await assert.rejects(review(),/unsafe-runtime-directory/)
  }finally{socket.close();rmSync(root,{recursive:true,force:true})}

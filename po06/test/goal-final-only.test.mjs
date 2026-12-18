@@ -32,6 +32,18 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
  try{
   writeFileSync(join(home,'po06.json'),JSON.stringify({settingsVersion:1,enabled:true,rollout:{mode:'all'},advisor:true,readTools:true}))
   const mod=await import('../lib/index.js?final-only')
+  const source={id:'t2',assignee:'build',status:'completed',inScope:['src/'],outOfScope:['src/locked.js']}
+  const board={runtimeControl:{status:'running'},members:[{name:'build',status:'idle',writeRoot:'src/'},{name:'verify',status:'idle'}],tasks:[source]}
+  const finding={reviewStatus:'findings',nativeTurnId:'turn',summary:'x'.repeat(1100)+'important gap'}
+  const repair=mod.desktopRepairTask(board,finding)
+  assert.equal(repair.assignee,'build')
+  assert.deepEqual(repair.dependencies,['t2'])
+  assert.deepEqual(repair.inScope,source.inScope)
+  assert.deepEqual(repair.outOfScope,source.outOfScope)
+  assert.match(repair.description,/important gap/)
+  for(const b of [{halted:true},{members:[]},{tasks:[source,repair].map(t=>({...t,status:'completed'}))},{tasks:[source,{...source,assignee:'develop'}]}])
+    assert.equal(mod.desktopRepairTask({...board,...b},finding),undefined)
+  for(const reviewStatus of ['incomplete','no-findings'])assert.equal(mod.desktopRepairTask(board,{...finding,reviewStatus}),undefined)
   const oldGoal={id:'older-order',revision:2,objective:'first'}
   const oldKey=createHash('sha256').update(JSON.stringify(['first','goal',oldGoal.id,2,'first'])).digest('hex').slice(0,32)
   mkdirSync(join(home,'autopilot-reviews'),{recursive:true})

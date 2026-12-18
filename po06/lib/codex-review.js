@@ -1,7 +1,7 @@
 import {goalUISurfaces} from './autopilot.js'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {existsSync,mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
+import {existsSync,statSync,mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
 import {relative,isAbsolute,sep,join,dirname} from 'node:path'
 import {createHash} from 'node:crypto'
 
@@ -195,6 +195,41 @@ export function desktopVerdict(turn,surface,text,title){
     verdict:reviewStatus==='findings'?'gaps':'unverified'}}
 }
 
+// Only a receipt from our own Desktop handoff can nominate a conversation.
+const occupied=new Set()
+export async function priorAcceptance(run,project,desktop){
+  if(!run.attemptPath)return
+  const dir=dirname(run.attemptPath)
+  if(!existsSync(dir))return
+  let last,mtime=-1
+  for(const name of readdirSync(dir)){
+    if(!/^[a-f0-9]{32}\.json$/.test(name))continue
+    const path=join(dir,name)
+    try{
+      const time=statSync(path).mtimeMs
+      if(time<=mtime)continue
+      const r=JSON.parse(readFileSync(path,'utf8'))
+      if(r.codexProjectId!==project.id||!r.codexThreadId||!r.nativeTurnId||
+         r.model!==run.cfg.model||r.effort!==run.cfg.reasoningEffort||
+         r.approvalsReviewer!==(run.cfg.approvalMode==='approve-for-me'?'auto_review':undefined))continue
+      last=r;mtime=time
+    }catch{/* A partial or retired receipt cannot authorize reuse. */}
+  }
+  if(!last||occupied.has(last.codexThreadId))return
+  const target={threadId:last.codexThreadId,hostId:'local'}
+  let thread
+  try{({thread}=await desktop('read_thread',{...target,includeTurns:false}))}
+  catch(e){if(e.message.startsWith('codex-desktop read_thread:'))return;throw e}
+  if(thread?.id!==target.threadId||thread.hostId!=='local'||thread.status?.type!=='idle'||
+     thread.archived||!thread.title?.startsWith('DSH 验收 · ')||thread.cwd!==project.path||
+     thread.model!==last.model||thread.reasoningEffort!==last.effort)return
+  const snapshot=await desktop('wait_threads',{targets:[target],timeoutMs:500})
+  const poll=snapshot.polls?.[0]
+  if(!poll?.cursor||poll.thread?.id!==target.threadId||poll.thread.status?.type!=='idle'||
+     poll.latestTurn?.id!==last.nativeTurnId||poll.latestTurn.status!=='completed'||occupied.has(target.threadId))return
+  return {target,cursor:poll.cursor,previous:last.nativeTurnId,approvalsReviewer:last.approvalsReviewer}
+}
+
 const inFlight=new Set()
 export async function desktopAcceptance(run,{signal,subjects}){
   const key=run.attemptPath||run.key||run
@@ -214,6 +249,7 @@ async function review(run,signal,subjects){
   signal.throwIfAborted()
   const root=realpathSync(run.root), {model,reasoningEffort}=run.cfg
   if(run.cfg.approvalMode!=null&&run.cfg.approvalMode!=='approve-for-me')throw Error('codex-desktop-unsupported-approval-mode')
+  let reuse
   const server=appServer(run.cfg,signal)
   try{
     await initialize(server)
@@ -244,10 +280,15 @@ async function review(run,signal,subjects){
     const projectId=project?.id
     if(!projectId)throw Error('codex-desktop-open-this-project-first')
     const title='DSH 验收 · '+run.title.replace(/\s+/g,' ').slice(0,70)
-    const prompt=desktopPrompt(run,subjects)
+    reuse=await priorAcceptance(run,project,desktop)
+    if(reuse){
+      occupied.add(reuse.target.threadId)
+      run.approvalsReviewer=reuse.approvalsReviewer
+    }
+    const prompt=desktopPrompt(run,subjects)+(reuse?'\n这是新工单。历史对话只作背景，仅依据本轮的目标、实际操作和新证据判断。':'')
     let task
-    if(run.cfg.approvalMode==='approve-for-me'){
-      const threadId=await prepareReviewThread(run,project.path,title,signal)
+    if(reuse||run.cfg.approvalMode==='approve-for-me'){
+      const threadId=reuse?.target.threadId??await prepareReviewThread(run,project.path,title,signal)
       const target={threadId,hostId:'local'}
       const sent=await desktop('send_message_to_thread',{...target,model,thinking:reasoningEffort,prompt})
       if(sent.threadId!==threadId)throw Error('codex-desktop-unexpected-target')
@@ -261,23 +302,30 @@ async function review(run,signal,subjects){
     run.codexProjectId=projectId
     run.panel?.('running')
     run.onEvent?.({kind:'tool',tool:'codex',target:task.threadId,ok:true})
-    let afterCursor
+    let afterCursor=reuse?.cursor
     const deadline=Date.now()+900000
     while(Date.now()<deadline){
       const event=await desktop('wait_threads',{targets:[{threadId:task.threadId,hostId:'local',afterCursor}],timeoutMs:10000})
       const poll=event.polls?.[0]
-      afterCursor=poll?.cursor
+      afterCursor=poll?.cursor??afterCursor
       if(event.timedOut){run.onActivity?.();continue}
       if(event.wake?.reason!=='turnCompleted')throw Error('codex-desktop-'+(event.wake?.reason||'review-unavailable'))
-      const {thread}=await server.call('thread/read',{threadId:task.threadId,includeTurns:true})
-      const turn=thread.turns[0]
+      if(event.wake.threadId&&event.wake.threadId!==task.threadId)throw Error('codex-desktop-turn-changed')
+      if(reuse&&event.wake.turnId===reuse.previous)throw Error('codex-desktop-stale-turn')
+      const {thread}=await server.call('thread/read',{threadId:task.threadId,includeTurns:!reuse})
+      const turn=reuse?(await server.call('thread/turns/list',{threadId:task.threadId,limit:1,itemsView:'full'})).data[0]:thread.turns[0]
       if(thread.model!==model||thread.reasoningEffort!==reasoningEffort||matchingProject(projects,realpathSync(thread.cwd))!==projectId)
         throw Error('codex-desktop-review-settings-mismatch: '+JSON.stringify([thread.model,thread.reasoningEffort,thread.cwd]))
-      if(thread.turns.length!==1||turn?.id!==event.wake.turnId)throw Error('codex-desktop-turn-changed')
+      if(!turn?.id||turn.id!==event.wake.turnId||(!reuse&&thread.turns.length!==1))throw Error('codex-desktop-turn-changed')
+      if(reuse){
+        const inputs=turn.items.filter(i=>i.type==='userMessage'||(i.type==='functionCallOutput'&&i.namespace==='codex_app'&&i.name==='send_message_to_thread'))
+        if(inputs.length!==1||!inputs[0].output?.includes('<source_thread_id>'+threadId+'</source_thread_id>'))
+          throw Error('codex-desktop-foreign-turn')
+      }
       const report=turn.items.findLast(i=>i.type==='agentMessage'&&i.phase!=='commentary')?.text
       if(turn.status!=='completed'||!report)throw Error('codex-desktop-review-'+turn.status)
       // The sidebar can only assign a visible task, after its first turn.
-      if(run.cfg.approvalMode==='approve-for-me'){
+      if(!reuse&&run.cfg.approvalMode==='approve-for-me'){
         // A sidebar failure after a completed turn must not lose the verdict.
         try{await desktop('move_thread_to_project',{...task,projectId})}
         catch{run.onEvent?.({kind:'tool',tool:'move_thread_to_project',target:task.threadId,ok:false})}
@@ -288,5 +336,5 @@ async function review(run,signal,subjects){
         uiEvidence:result.uiEvidence,toolCalls:turn.items.filter(i=>['commandExecution','mcpToolCall'].includes(i.type)).length}}
     }
     throw Error('codex-desktop-review-timeout')
-  }finally{server.close()}
+  }finally{if(reuse)occupied.delete(reuse.target.threadId);server.close()}
 }

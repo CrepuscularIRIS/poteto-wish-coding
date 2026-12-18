@@ -1,3 +1,4 @@
+import {goalUISurfaces} from './autopilot.js'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
@@ -107,10 +108,17 @@ async function prepareReviewThread(run,root,title,signal){
   }finally{await seed.close()}
 }
 
-function desktopPrompt(run,subjects){
-  const check=run.surface==='code'
-    ? '请从玩家或用户角度核对实际源码与原目标，亲自运行相关本地测试或最小复现，报告命令、通过数和未覆盖项。无法运行就写未验证。'
-    : '请像新玩家或用户一样，用 Desktop '+(run.surface==='browser'?'内置浏览器':'原生 Computer Use 操作应用窗口')+'走完主流程，再试一次出错恢复。请在同一界面分别截下实际操作前后的画面，无法操作就写未验证。'
+function requiredSurfaces(surface,title){
+  const requested=goalUISurfaces(title)
+  return requested.length?requested:surface==='code'?[]:[surface]
+}
+
+export function desktopPrompt(run,subjects){
+  const surfaces=requiredSurfaces(run.surface,run.title)
+  const check=surfaces.length
+    ? '请像新玩家或用户一样，用 '+surfaces.map(s=>s==='browser'?'Browser Use 打开内置浏览器':'Computer Use 操作原生应用窗口').join('，再用 ')+
+      '。每个界面分别走完主流程并试一次出错恢复。分步记录操作前截图、真实交互和操作后截图。缺少工具或打不开时写未验证，不能用命令行或静态截图代替。'
+    : '请从玩家或用户角度核对实际源码与原目标，亲自运行相关本地测试或最小复现，报告命令、通过数和未覆盖项。无法运行就写未验证。'
   return [
     'Review our process against my original goal, and if you see a way to make it better or more efficient, let me know.',
     '原目标：'+run.title,
@@ -141,7 +149,8 @@ function resultParts(item){
   })
 }
 
-export function desktopVerdict(turn,surface,text){
+export function desktopVerdict(turn,surface,text,title){
+  const required=requiredSurfaces(surface,title)
   const uiEvidence=[],commands=[]
   let target,before,action
   for(const item of turn.items){
@@ -160,12 +169,12 @@ export function desktopVerdict(turn,surface,text){
     }else if(/\bcua\.(?:getApp|getNativeApp)\s*\(/.test(code)){
       target='desktop';action=before=null
     }
-    if(target!==surface)continue
+    if(!required.includes(target))continue
     const image=parts.find(p=>p.type==='image'&&p.data)
     if(image&&(image.partial||/\.(?:getScreenshot|screenshot)\s*\(/.test(code))){
       const hash=createHash('sha256').update(Buffer.from(image.data.slice(0,2048),'base64')).digest('hex')
       if(before&&action&&before.hash!==hash){
-        uiEvidence.push({surface,turnId:turn.id,before:before.id,beforePreviewHash:before.hash,action,after:item.id,afterPreviewHash:hash})
+        uiEvidence.push({surface:target,turnId:turn.id,before:before.id,beforePreviewHash:before.hash,action,after:item.id,afterPreviewHash:hash})
       }
       before={hash,id:item.id};action=null
     }else if(before&&/\.(?:click|dblclick|doubleClick|pressKey|keypress|keyPress|press|fill|type|typeText|drag|dragTo|selectOption|check|uncheck|scroll)\s*\(/.test(code)){
@@ -176,8 +185,9 @@ export function desktopVerdict(turn,surface,text){
   const verdict=summary.replace(/^[#*\s]+/,'').match(/^(通过|需修复|未验证)(?=[。！：:，*\s]|$)/)?.[1]
   const limitations=[]
   if(!verdict||summary.replace(/[#*\s：:。]/g,'')===verdict)limitations.push('没有明确结论和操作说明。')
-  if(surface==='code'?!commands.length:!uiEvidence.length)limitations.push(surface==='code'?
-    '没有可核实的 Desktop 本地检查。':'没有取得指定界面的原生操作及前后不同画面。')
+  if(!required.length&&!commands.length)limitations.push('没有可核实的 Desktop 本地检查。')
+  for(const name of required)if(!uiEvidence.some(e=>e.surface===name))
+    limitations.push((name==='browser'?'Browser Use':'Computer Use')+' 没有取得指定界面的原生操作及前后不同画面。')
   const reviewStatus=verdict==='需修复'?'findings':verdict==='通过'&&!limitations.length?'no-findings':'incomplete'
   if(verdict==='未验证')limitations.push(summary)
   return {reviewStatus,uiEvidence,commands,report:{summary,limitations,checks:[],
@@ -269,7 +279,7 @@ async function review(run,signal,subjects){
         try{await desktop('move_thread_to_project',{...task,projectId})}
         catch{run.onEvent?.({kind:'tool',tool:'move_thread_to_project',target:task.threadId,ok:false})}
       }
-      const result=desktopVerdict(turn,run.surface,report)
+      const result=desktopVerdict(turn,run.surface,report,run.title)
       return {ok:true,...result,independentInspection:{codexThreadId:task.threadId,codexProjectId:projectId,
         role:'reviewer',depth:'full',turnId:turn.id,surface:run.surface,commands:result.commands,
         uiEvidence:result.uiEvidence,toolCalls:turn.items.filter(i=>['commandExecution','mcpToolCall'].includes(i.type)).length}}

@@ -74,7 +74,22 @@ export function signalRequest(args,events,goal,failed) {
 
 // Match an explicit interaction or acceptance requirement in the Goal, not a project name.
 export function goalAcceptanceSurface(objective){
-  const text=String(objective||'').split(/[，,；;。\n]/).filter(part=>!/(?:不(?:做|需|用|要求|涉及)|无需|跳过|免做|without|do not|skip|no need for).{0,15}(?:界面|桌面|浏览器|网页|点击|验收|browser|desktop|click|ui)/i.test(part)).join(' ')
+  return goalUISurfaces(objective)[0]??null
+}
+
+export function goalUISurfaces(objective){
+  const text=String(objective||'').replace(/codex\s*desktop/gi,'Codex')
+    .split(/[，,；;。\n]/).filter(part=>!/(?:不(?:做|需|用|要求|涉及)|无需|跳过|免做|without|do not|skip|no need for).{0,15}(?:界面|桌面|浏览器|网页|点击|验收|browser|computer[ _-]?use|desktop|click|ui)/i.test(part)).join(' ')
+  const browser=/\b(?:browser|brwoser)[ _-]?use\b/i.test(text)
+  const desktop=/\bcomputer[ _-]?use\b/i.test(text)
+  if(browser||desktop)return [...browser?['browser']:[],...desktop?['desktop']:[]]
+  const surface=interactiveSurface(text)
+  return surface?[surface]:[]
+}
+
+function interactiveSurface(text){
+  if(/(?:验收|测试|实测|test).{0,16}(?:网页|浏览器|web ?page|browser)|(?:网页|浏览器|browser|web ?page).{0,12}(?:测试|实测|验收|test)/i.test(text))return 'browser'
+  if(/(?:验收|测试|实测|test).{0,16}(?:桌面端|原生应用|桌面应用|native app)|(?:桌面端|原生应用|桌面应用|native app).{0,12}(?:测试|实测|验收|test)/i.test(text))return 'desktop'
   if(/(?:网页游戏|浏览器游戏|网页应用|可玩网页|web game|browser game|playable demo|网页版|web 端|网站|网页端)/i.test(text)&&/可玩|试玩|开发|实现|交付|验收|操作|做一|发布|play|build|implement|test/i.test(text))return 'browser'
   if(/(?:桌面应用|桌面游戏|原生应用|desktop app|desktop game)/i.test(text)&&/可玩|试玩|开发|实现|交付|验收|操作|做一|发布|play|build|implement|test/i.test(text))return 'desktop'
   if(!/(?:试玩|可玩|玩家视角|用户视角|playtest|computer[ -]use|browser[ -]use|点击|点按|交互|按钮|首屏|首启|网页布局|页面布局|UI design|button|操作.{0,12}(?:窗口|界面)|(?:界面|窗口).{0,12}(?:操作|可见|验收|反馈)|(?:桌面|浏览器|网页)验收|验收(?:网页|桌面|浏览器)|click|user.visible|on.screen|interact.{0,20}(?:window|screen|page))/i.test(text))return null

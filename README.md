@@ -16,6 +16,10 @@
 
 [角色与触发条件](docs/AUTOPILOT.md) · [24 条方法及出处](docs/KEYWORDS.md) · [授权说明](THIRD_PARTY_NOTICES.md)
 
+## 界面验收
+
+在 Goal 中写明网页或原生应用的入口和要验证的操作。Codex Desktop 在一次验收中用 Browser Use 操作内置浏览器，用 Computer Use 操作原生窗口。两端都要求时，每端都需要独立的操作和前后画面。缺少工具或证据时标为未验证。Worker 负责开发和本地测试。纯代码与实验报告按原目标验收，无需安装 Ego。
+
 ## 安装与升级
 
 1. 使用 Node.js 22.19+ 或 24+。取上方固定提交的 AgentTeams 0.1.34，在其目录执行 `npm pack --ignore-scripts` 并解压到独立目录，保留上游 LICENSE。

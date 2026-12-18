@@ -181,3 +181,29 @@ test('Desktop accepts one live socket among stale entries without guessing betwe
   first.close();second.close();rmSync(dir,{recursive:true,force:true})
  }
 })
+
+test('Browser Use and Computer Use share one Desktop handoff but each needs its own interaction',async()=>{
+ const {goalAcceptanceSurface,goalUISurfaces}=await import('../lib/autopilot.js')
+ const title='请用 Codex Desktop 的 Browser Use 和 Computer Use 分别测试网页与原生应用'
+ assert.equal(goalAcceptanceSurface('交给 Codex Desktop 用 Computer Use 实测'), 'desktop')
+ assert.equal(goalAcceptanceSurface('测试网页上的表格筛选'), 'browser')
+ assert.equal(goalAcceptanceSurface('用浏览器测试 GAP'), 'browser')
+ assert.equal(goalAcceptanceSurface('运行 gap_probes 并整理实验报告'),null)
+ assert.equal(goalAcceptanceSurface('只做单测，无需 Computer Use'),null)
+ assert.deepEqual(goalUISurfaces('用 Codex Desktop 做 Browser Use 验收'),['browser'])
+ assert.deepEqual(goalUISurfaces('用 Browser Use 测试，不需要 Computer Use'),['browser'])
+ assert.deepEqual(goalUISurfaces(title),['browser','desktop'])
+ const {desktopPrompt}=await import('../lib/codex-review.js')
+ const prompt=desktopPrompt({title,root:'/work',surface:'browser'},[{path:'main.js'}])
+ assert.match(prompt,/内置浏览器/)
+ assert.match(prompt,/原生应用窗口/)
+ const op=(id,code,data)=>({id,type:'mcpToolCall',server:'cua_repl',tool:'js',status:'completed',arguments:{code},result:{content:data?[{type:'image',data}]:[]}})
+ const flow=(n,init)=>[op(n+'0',init),op(n+'1','await view.getScreenshot()','YmVmb3Jl'),op(n+'2','await view.click()'),op(n+'3','await view.getScreenshot()','YWZ0ZXI=')]
+ const browser=flow('b','await cua.createBrowserTab("iab",url,{visible:true})')
+ const desktop=flow('d','await cua.getApp(app)')
+ const check=items=>desktopVerdict({id:'one',items},'browser','通过，完成了主流程。',title)
+ assert.equal(check(browser).reviewStatus,'incomplete')
+ assert.equal(check(desktop).reviewStatus,'incomplete')
+ assert.equal(check([...browser,...desktop]).reviewStatus,'no-findings')
+ assert.deepEqual(check([...browser,...desktop]).uiEvidence.map(e=>e.surface),['browser','desktop'])
+})

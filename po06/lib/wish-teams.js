@@ -6,6 +6,8 @@ import {join,isAbsolute,dirname} from 'node:path'
 import {canRead,canEdit,checkedPath,contains,projectRoot} from './wish-scope.js'
 
 const routes={build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'deepseek-v4.1-flash',scout:'deepseek-v4.1-flash',verify:'deepseek-v4.1-flash',investigate:'deepseek-v4.1-flash',recover:'deepseek-v4.1-flash',visual:'MiniMax-M4',model:'MiniMax-M4'}
+export const teamLimit=30
+export const memberNaming='Use '+Object.keys(routes).join(', ')+' with optional numeric suffixes (investigate1, investigate2). Put the topic in role.'
 const writer=r=>r==='build'||r==='develop'
 const specialty=r=>r==='visual'||r==='model'
 const role=name=>name?.replace(/[0-9]+$/,'')
@@ -76,16 +78,16 @@ function taskPermits(cwd,task,file){
 function scopes(cwd,members){
  members=members.filter(m=>m.status!=='removed')
  const roots=new Map()
- let assets=0,writers=0
+ if(members.length>teamLimit)throw Error('Up to '+teamLimit+' members per team. Assign additional tasks to existing members.')
+ let assets=0
  for(const m of members){
   const r=role(m.name)
-  if(!Object.hasOwn(routes,r)||!/^([a-z]+)\d*$/.test(m.name))throw Error('Use Wish member names, e.g. build1, develop1, verify')
+  if(!Object.hasOwn(routes,r)||!/^([a-z]+)\d*$/.test(m.name))throw Error(memberNaming)
   if(specialty(r)&&++assets>1)throw Error('Use only one M4 specialist')
   if(!writer(r)){
    if(m.writeRoot!==undefined)throw Error('This role is read-only for project files')
    continue
   }
-  writers++
   let root
   try{root=writeRoot(cwd,m)}catch(err){
    // Old, already-spawned members may have only a prose role. They have
@@ -96,13 +98,12 @@ function scopes(cwd,members){
   if([...roots.values()].some(path=>within(path,root)||within(root,path)))throw Error('Assign disjoint writer paths via writeRoot')
   roots.set(m.name,root)
  }
- if(writers>4||members.length-writers>3)throw Error('Limit the roster to four writers and three other members')
  return roots
 }
 function routedMember(cwd,m){
  const {name}=m
  const r=role(name)
- if(!Object.hasOwn(routes,r))throw Error('Use a Wish member name such as build, develop2 or verify')
+ if(!Object.hasOwn(routes,r))throw Error(memberNaming)
  if(!writer(r)&&m.writeRoot!==undefined)throw Error('This role is read-only for project files')
  return {name,role:m.role?.trim()||r,...writer(r)&&{writeRoot:writeRoot(cwd,m)},provider:'litellm',model:routes[r],...(!specialty(r)&&{reasoning_effort:'high'})}
 }

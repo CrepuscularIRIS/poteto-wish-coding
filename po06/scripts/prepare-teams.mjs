@@ -1,6 +1,7 @@
 // Apply only to a fresh npm pack extraction of NanmiCoder/dsh-agent-teams 1a75e07.
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {memberNaming,teamLimit} from '../lib/wish-teams.js'
 const dir=process.argv[2]
 const pkg=JSON.parse(readFileSync(join(dir,'package.json')))
 if(pkg.name!=='@nanmicoder/dsh-agent-teams'||pkg.version!=='0.1.34')throw Error('Expected AgentTeams 0.1.34')
@@ -25,11 +26,14 @@ patch('tools',"ctx.tools.register(Object.assign(definition, { environment: 'inde
         }, {when:available});`)
 // Keep the grant separate through profile normalization, staged editing and
 // live expansion. Upstream role remains the member's human-readable brief.
+const memberField="name: { type: 'string', required: true, description: "+JSON.stringify(memberNaming)+" }"
 const rootField="writeRoot: { type: 'string', description: 'For build/develop only. One project-relative path, e.g. citadel/. Never include prose. Disjoint from other writers.' }"
 const roleField="role: { type: 'string', description: 'Optional human-readable responsibility. Does not grant access.' }"
 for(const [file,from,to] of [
+ ['tools',"name: { type: 'string', required: true, description: 'Unique member name inside the team.' }",memberField],
+ ['tools',"members: { type: 'array', required: true, items:", "members: { type: 'array', required: true, description: 'At most "+teamLimit+" workers including reviewers. Use distinct names for parallel tasks.', items:"],
  ['tools',"name: { type: 'string', required: true }, role: { type: 'string' },",
-          "name: { type: 'string', required: true }, "+roleField+", "+rootField+","],
+          memberField+", "+roleField+", "+rootField+","],
  ['tools',"role: { type: 'string', description: 'Role of the member (e.g. researcher, engineer, reviewer).' },",roleField+", "+rootField+","],
  ['tools',"role: { type: 'string', description: 'Optional member role.' },",roleField+", "+rootField+","],
  ['snapshot',"role: member.role ?? '',","role: member.role ?? '', ...member.writeRoot && { writeRoot: member.writeRoot },"],

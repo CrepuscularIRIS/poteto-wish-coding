@@ -204,3 +204,35 @@ test('Desktop panel tracks real receipts separately from the worker verdict',asy
  publishReview(state,{...info,codexThreadId:'javascript:alert(1)'},home)
  assert.equal(panelReview(state,home).thread,undefined)
 })
+
+test('30 independent workers share one roster, including additions and replacements',async()=>{
+ const {validateTeam,teamArguments}=await import('../lib/wish-teams.js')
+ const {rolePrompt}=await import('../lib/poteto.js')
+ const members=Array.from({length:30},(_,i)=>({name:'investigate'+(i+1)}))
+ const tasks=members.map(({name},i)=>({id:'probe'+i,assignee:name,subject:'Probe '+i}))
+ const p=teamPlan(session,{plan:{members,tasks}})
+ assert.ok(p.plan.members.every(m=>m.model==='deepseek-v4.1-flash'&&!m.writeRoot))
+ assert.deepEqual(p.plan.tasks,tasks)
+ assert.match(rolePrompt('router'),/30/)
+ const extra=teamArguments(session,'agent_teams_add_member',{name:'verify'})
+ const validate=roster=>validateTeam(join(cwd,'.agent-teams'),{id:p.name,members:roster})
+ assert.throws(()=>teamPlan(session,{plan:{members:[...members,extra],tasks}}),/30/)
+ assert.throws(()=>validate([...p.plan.members,extra]),/30/)
+ validate([{...p.plan.members[0],status:'removed'},...p.plan.members.slice(1),extra])
+ assert.throws(()=>teamPlan(session,{plan:{members:[{name:'theory1'}],tasks}}),/investigate/)
+})
+
+test('large parallel teams still require disjoint writes and reserve M4 for one member',()=>{
+ const members=Array.from({length:30},(_,i)=>i<10
+  ? {name:'build'+i,writeRoot:'modules/m'+i}
+  : {name:'scout'+i})
+ const tasks=members.map(({name},i)=>({id:'task'+i,assignee:name,subject:'Task '+i}))
+ const route=()=>teamPlan(session,{plan:{members,tasks}})
+ assert.equal(route().plan.members.filter(m=>m.model==='glm-5.4[1m]').length,10)
+ members[9].writeRoot='modules/m1/nested'
+ assert.throws(route,/disjoint/)
+ members[9].writeRoot='modules/m9'
+ members[28]={name:'visual'}
+ members[29]={name:'model'}
+ assert.throws(route,/M4/)
+})

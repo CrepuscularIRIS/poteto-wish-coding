@@ -4,9 +4,12 @@
 - id: agent-preset-registry
   config:
     default: wish-teams
+- id: subagent
+  config:
+    maxActiveSubagents: 30
 - id: agent-teams
   config:
-    maxMembers: 7
+    maxMembers: 30
     memberMaxDepth: 0
     slashCommand: false
 - id: dsh-wish-specializer

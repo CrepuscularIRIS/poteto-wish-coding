@@ -110,6 +110,11 @@ function activeTask(s){
 }
 const field=(description,maxLength)=>({type:'string',description,maxLength,minLength:1})
 const schema=properties=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)})
+// Reject obvious no-op receipts without pretending to interpret arbitrary shell programs.
+export function placeholderCheck(command){
+ const clauses=command.trim().split(/&&|\|\||[;\n]/).map(s=>s.trim()).filter(Boolean)
+ return clauses.length>0&&clauses.every(c=>/^(?:(?:\/usr)?\/bin\/)?(?:echo|printf|true|:|cd|pwd)(?:\s|$)/.test(c)&&!c.includes('|'))
+}
 export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true}){
  ctx.inject(['agentPresets'],scope=>{
   if(!scope.agentPresets?.register)return
@@ -200,6 +205,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    schema({command:field('Test command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
     if(!task?.attemptId)return {state:'cancelled'}
+    if(placeholderCheck(args.command))return {state:'rejected',observed:false,text:'No verification evidence. Run a substantive check, or send the existing evidence to the captain as a handoff. Do not claim another verification.'}
     if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Test slot occupied. Wait for the running check.'}
     const root=projectRoot(s.header.cwd),check=key(root,args.command.trim())
     const prior=proof.get(s)

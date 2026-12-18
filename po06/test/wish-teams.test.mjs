@@ -259,3 +259,11 @@ test('Transport: verification timeout can be reported without claiming success o
  pending.unresolved.clear()
  assert.equal(completionProblem(member,args,proof),undefined)
 })
+
+test('handoff placeholders cannot mint verification evidence',async()=>{
+ const {placeholderCheck}=await import('../lib/wish-ptc.js')
+ for(const cmd of ['echo t3-attempt4-submission-gate-only','  /bin/echo ok','printf "passed"','true',':','cd /project && echo ok; true','echo a && echo b'])
+  assert.equal(placeholderCheck(cmd),true,cmd)
+ for(const cmd of ['python3 check.py','echo data | grep -q data','cd /project && npm test','test -f report.md','echo before; pytest -q'])
+  assert.equal(placeholderCheck(cmd),false,cmd)
+})

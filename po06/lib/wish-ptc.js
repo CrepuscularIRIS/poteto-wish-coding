@@ -203,7 +203,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Test slot occupied. Wait for the running check.'}
     const root=projectRoot(s.header.cwd),check=key(root,args.command.trim())
     const prior=proof.get(s)
-    const record=prior?.attempt===task.attemptId?prior:{attempt:task.attemptId,unresolved:new Map()}
+    const record=prior?.attempt===task.attemptId?prior:{attempt:task.attemptId,unresolved:new Map(),timeouts:new Set()}
     record.state='pending';record.observed=false
     proof.set(s,record)
     const previous=checks.get(check),id='wish-test-'+randomUUID()
@@ -222,11 +222,15 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      if(stale())return {state:'cancelled'}
      const result=testOutcome(batch.results?.[0]?.result,id)
      Object.assign(record,{state:result.state,observed:result.observed})
+     if(result.timedOut){
+      record.timeouts.add(check)
+      result.recovery='Exit 124. Do not repeat the same over-budget command. Preserve findings and the timeout in one report. Send it to the captain for a narrower check. Do not mark the timed-out check passed.'
+     }else record.timeouts.delete(check)
      if(result.state==='ready')record.unresolved.delete(check)
      else{
       const count=(record.unresolved.get(check)||0)+1
       record.unresolved.set(check,count)
-      if(count===2&&['build','develop'].includes(teamMember(s).role))
+      if(!result.timedOut&&count===2&&['build','develop'].includes(teamMember(s).role))
        result.recovery='Stop repeating the fix. Use agent_teams_send_message to captain with this check, expected vs actual and the failed premise. Request a recover or investigate task.'
      }
      return result

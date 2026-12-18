@@ -147,5 +147,5 @@ export function testOutcome(result,id){
  const incomplete=!Number.isInteger(code)||/still running after|moved to background job/i.test(raw)||code===0&&/exit code: [1-9]/i.test(raw)
  const passed=!incomplete&&code===0&&!result?.isError
  const observed=passed||!incomplete&&code>0&&code<124&&!/bwrap:|Permission denied|not found|failed to (?:connect|start)|unit .*already exists/i.test(raw)
- return {state:passed?'ready':'failed',observed,text:observed?text:'Incomplete or restricted test. Do not claim success. '+text}
+ return {state:passed?'ready':'failed',observed,...code===124&&{timedOut:true},text:observed?text:'Incomplete or restricted test. Do not claim success. '+text}
 }

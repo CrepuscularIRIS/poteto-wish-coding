@@ -296,7 +296,10 @@ export function completionProblem(session,args,proof){
  if(!args.output?.trim()||/^\s*BLOCKED\b/i.test(args.output))return 'Supply evidence or mark the task failed.'
  const result=proof.get(session)
  const current=result?.attempt===task.attemptId?result:undefined
- if(current?.unresolved?.size&&member.role!=='investigate')return 'Re-run each failing wish_test successfully before completion.'
+ if(current?.unresolved?.size&&member.role!=='investigate'){
+  if(current.timeouts?.size)return 'Exit 124: timed-out checks remain unresolved. Stop retrying completed. Submit your findings once with status="failed" and notify the captain to split only the timed-out checks. Other passing commands do not clear them.'
+  return 'Resolve each failing wish_test with a successful rerun, or submit the evidence with status="failed" and notify the captain. Do not resend the same completion.'
+ }
  const missing=member.role==='investigate'?!current?.observed:
   (member.role==='verify'||!!current)&&current?.state!=='ready'
  if(missing)return 'Run wish_test for this attempt and resolve failed checks, or report failure.'

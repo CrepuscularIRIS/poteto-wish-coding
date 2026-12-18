@@ -236,3 +236,26 @@ test('large parallel teams still require disjoint writes and reserve M4 for one 
  members[29]={name:'model'}
  assert.throws(route,/M4/)
 })
+
+test('Transport: verification timeout can be reported without claiming success or repeating the whole review',async()=>{
+ const {completionProblem}=await import('../lib/wish-teams.js')
+ const {testOutcome}=await import('../lib/wish-scope.js')
+ const p=teamPlan(session,plan())
+ const member={id:'review',header:{cwd,origin:'subagent',parentSession:session.id},snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+p.name+':verify'}}]}
+ mkdirSync(join(cwd,'.agent-teams',p.name),{recursive:true})
+ const task={id:'t3',attemptId:'current',assignee:'verify',status:'in_progress'}
+ writeFileSync(join(cwd,'.agent-teams',p.name,'team.json'),JSON.stringify({id:p.name,captainSessionId:session.id,tasks:[task]}))
+ const receipt=testOutcome({isError:true,content:[{text:'partial data\nnonce:124\n'}]},'nonce')
+ assert.equal(receipt.timedOut,true)
+ assert.equal(receipt.observed,false)
+ assert.equal(testOutcome({content:[{text:'[exit code: 124]\nnonce:1'}]},'nonce').timedOut,undefined)
+ const args={attempt_id:'current',task_id:'t3',output:'serial check incomplete',status:'completed'}
+ const pending={attempt:'current',state:'ready',unresolved:new Map([['failed-check',2]]),timeouts:new Set(['failed-check'])}
+ const proof=new WeakMap([[member,pending]])
+ assert.match(completionProblem(member,args,proof),/124.*status.*failed.*captain/i)
+ assert.equal(completionProblem(member,{...args,status:'failed'},proof),undefined)
+ pending.timeouts.clear()
+ assert.match(completionProblem(member,args,proof),/failed/)
+ pending.unresolved.clear()
+ assert.equal(completionProblem(member,args,proof),undefined)
+})

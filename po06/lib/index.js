@@ -26,7 +26,7 @@ import {
 } from './wire.js'
 import { verifyHtmlFile } from './verifier-html.js'
 import { loadLlmLib } from './llm-lib.js'
-import { installWishTeams, isWish, isWishChild } from './wish-ptc.js'
+import { installWishTeams, isWish, isWishChild, finalRequest, teamDeliverables } from './wish-ptc.js'
 import { WORKFLOW, supervisorRoute, SIGNAL_PARAMETERS, recheckPlan, goalAcceptanceSurface, reviewDelegation, closingReviewers, stoppedReviewWake } from './autopilot.js'
 import { createMetaSupervisor, inferMeta, createCollaborationLedger, mergeCollaborationRuns, attachProposalDelivery, createBackgroundRequestStore, advisorStepAnchors } from './meta-supervisor.js'
 import { createProposalStore, createLensRegistry, canQueueProposal } from './proposals.js'
@@ -2653,6 +2653,34 @@ let syncAdvisorToolsRef=null
     const advisorEnabledNow = () => {
       try { return advisorToolEnabled(readPolicy({ home: DSH_HOME })) } catch { return true }
     }
+    // Wait for a cold policy cache outside DSH's synchronous tool guard. A
+    // specific, denied close carries the capability to dispatch one review.
+    const pendingClose=new WeakMap()
+    if(pluginConfig.codexReview&&pluginConfig.metaSupervisor===true&&pluginConfig.legacyStageReviews!==true){
+      scope.on?.('tools/pre-execute',async(exec,next)=>{
+        const decision=await next()
+        if(decision.kind==='allow'&&exec.name==='update_goal'&&exec.arguments?.action==='complete'&&wish.enabled(exec.agent?.session))
+          await awaitGateDecision(String(exec.agent.session.id))
+        return decision
+      })
+      scope.on?.('tools/post-execute',async(exec,result,next)=>{
+        const response=await next()
+        const request=pendingClose.get(exec)
+        if(!request)return response
+        pendingClose.delete(exec)
+        const session=exec.agent.session,sid=String(session.id)
+        if(response.kind!=='accept'||!result.isError||result.error?.message!==request.message||exec.signal?.aborted||
+           closing.get(sid)!==request.permit||!wish.enabled(session)||wish.closeProblem(session))return response
+        const subjectPaths=teamDeliverables(session)
+        if(!subjectPaths.length)return response
+        const review=await execute({advisorRoute:'review',scope:'general',question:'User acceptance',
+          subjectPaths,acceptanceSurface:request.surface||'code'},exec)
+        const passed=review.reviewStatus==='no-findings'&&review.ok&&review.reviewReceipt
+        const message=passed?'Desktop acceptance passed. Repeat update_goal complete once to record completion. Do not request another review.':
+          'Desktop acceptance not confirmed. '+String(review.reason||review.report?.summary||review.reviewStatus||'No receipt').slice(0,900)+'. Keep the board. Do not resend or claim acceptance.'
+        return {kind:'block',feedback:[{type:'text',text:message}]}
+      })
+    }
     const syncAdvisorTools = () => {
       const on = advisorEnabledNow()
       if (on && !advisorToolDispose) {
@@ -2660,7 +2688,8 @@ let syncAdvisorToolsRef=null
           const session=exec.agent?.session
           if(pluginConfig.legacyStageReviews===true)return executeWithDirective(args,exec)
           if(args.taskId!==undefined||args.stageId!==undefined)return localVerification()
-          const effective=normalizeFinalReviewRequest(args)
+          const effective=wish.enabled(session)?finalRequest(args):normalizeFinalReviewRequest(args)
+          if(!effective)return localVerification()
           if(effective!==args&&!nativeGoalContext(session?.snapshotEvents?.()||[]))return{ok:false,reason:'active-native-goal-required'}
           if(pluginConfig.codexReview&&effective.advisorRoute==='review'&&!closing.has(String(session?.id)))
             return {ok:false,reason:'codex-final-close-required',note:'Verify intermediate work locally. Do not request Goal completion for a milestone.'}
@@ -2732,12 +2761,12 @@ let syncAdvisorToolsRef=null
           const problem=wish.closeProblem(session)
           if(wish.enabled(session)&&problem)return problem
           const sid=String(session.id),pol=readPolicy({home:DSH_HOME,sessionId:sid})
-          if(wish.enabled(session)&&(!pol.injectPacket||pol.advisor===false||adapter.enableGate?.ensure(sid)?.enabled!==true))
+          if(wish.enabled(session)&&(!pol.injectPacket||pol.advisor===false))
             return 'Codex Desktop acceptance unavailable. Report unverified; do not close the Goal.'
           if(pol.injectPacket && pol.advisor!==false){
             const gate=adapter.enableGate?.ensure(sid)
             if(gate?.status==='resolving')return 'Review policy is loading. Retry this complete request after it resolves.'
-            if(gate?.enabled!==true)return
+            if(gate?.enabled!==true)return wish.enabled(session)?'Codex Desktop acceptance unavailable. Report unverified; do not close the Goal.':undefined
             const events=session.snapshotEvents()
             const goal=nativeGoalContext(events)
             if(goal){
@@ -2761,7 +2790,9 @@ let syncAdvisorToolsRef=null
                   if(valid&&(!wish.enabled(session)||receipt.wishRevision===wish.revision(session)))return
                   return 'Codex acceptance was already dispatched. No repeat. Report any unresolved or changed evidence and mark blocked if necessary. Do not claim acceptance.'
                 }
-                return 'For this complete Goal only, call consult_task once with advisorRoute="review", scope="general", question="User acceptance", subjectPaths (actual deliverable files), entryPoint (one local path or URL) and acceptanceSurface ('+(surface||'browser for a web product, desktop for a native app, code for noninteractive outputs')+'). No scripts or reports.'
+                const message='For this complete Goal only, call consult_task once with advisorRoute="review", scope="general", question="User acceptance", subjectPaths (actual deliverable files), entryPoint (one local path or URL) and acceptanceSurface ('+(surface||'browser for a web product, desktop for a native app, code for noninteractive outputs')+'). No scripts or reports.'
+                if(wish.enabled(session))pendingClose.set(exec,{message,permit:closing.get(sid),surface})
+                return message
               }
               if(!receipt || receipt.goalRevision!==goal.revision || (pluginConfig.codexReview&&!receipt.codexThreadId))
                 return 'Before closing this Goal, call consult_task({advisorRoute:"review",scope:"general",'+(surface?'acceptanceSurface:"'+surface+'",':'')+'question:"Compare every original Goal outcome with the actual deliverables. Identify anything omitted or substituted."}). Supply current project evidence. A generic subagent cannot provide this receipt.'

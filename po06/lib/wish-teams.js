@@ -11,8 +11,17 @@ const role=name=>name?.replace(/[0-9]+$/,'')
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,24)
 const events=s=>s?.snapshotEvents?.()||[]
 export function teamId(session){
- const goal=events(session).findLast(e=>e.type==='goal/change')?.data.goal
- return 'wish-'+hash([session.id,goal?.id,goal?.revision])
+ const changes=events(session).filter(e=>e.type==='goal/change')
+ const goal=changes.at(-1)?.data.goal
+ const id=g=>'wish-'+hash([session.id,g?.id,g?.revision])
+ // Reattach after a lifecycle change only. New objectives never inherit evidence.
+ for(let i=changes.length-1;i>0;i--){
+  const current=changes[i].data,prior=changes[i-1].data.goal
+  if(!['block','pause','resume','unblock'].includes(current.operation)||!goal?.objective||prior?.id!==goal.id||prior.objective!==goal.objective)break
+  if(lstatSync(safeRoot(session.header.cwd,id(current.goal)),{throwIfNoEntry:false}))return id(current.goal)
+  if(lstatSync(safeRoot(session.header.cwd,id(prior)),{throwIfNoEntry:false}))return id(prior)
+ }
+ return id(goal)
 }
 export function teamMember(s){
  if(!s?.header?.parentSession)return
@@ -145,6 +154,18 @@ export function teamArguments(s,tool,args){
  }
  return args
 }
+// This module also runs in the standalone scheduler. Do not use worker mail,
+// synthetic continuation messages or generated plans as user authorization.
+function planApproval(s){
+ const user=events(s).findLast(e=>e.type==='user/message'&&e.data?.source?.kind==='user')
+ const content=user?.data.content
+ const text=(Array.isArray(content)?content.filter(x=>x.type==='text').map(x=>x.text).join(' '):String(content||'')).trim()
+ const hold=/等(?:待)?我(?:先|的|同意|审核|批准|确认|审阅|看|说|回复|决定|通过)|由我(?:批准|确认|审核)|先.{0,6}(?:给我看|让我看|发我|展示|讨论|列|出).{0,8}(?:计划|方案)|先(?:给我|做|写|提供|制定|看)(?:一个|下|一下)?(?:计划|方案)|只.{0,4}(?:计划|方案)|(?:批准|确认|同意|审阅|审核)后再|暂不(?:执行|动手|开始|修改|实施)|不要(?:执行|动手|开始|改动|修改)|先别|先问我再/
+ const review=/plan only|before (?:you )?(?:start|implement|execute)|wait for (?:my )?(?:approval|confirmation)|(?:do not|don't) (?:start|implement|execute)|(?:show|send) me (?:the |a )?plan/i
+ if(!text||hold.test(text)||review.test(text))return 'required'
+ if(/[?？]$/.test(text)&&!/(?:请|帮我|执行|修复|实现|please|implement|fix)/i.test(text))return 'required'
+ return 'automatic'
+}
 export function teamPlan(s,args){
  const plan=args.plan,name=teamId(s)
  safeRoot(s.header.cwd,name)
@@ -152,7 +173,7 @@ export function teamPlan(s,args){
  const members=plan.members.map(m=>routedMember(s.header.cwd,m))
  scopes(s.header.cwd,members)
  if(plan.tasks.some(t=>!members.some(m=>m.name===t.assignee)))throw Error('Assign each task to one named member')
- return {...args,name,approval:args.approval??'required',plan:{...plan,members}}
+ return {...args,name,approval:planApproval(s),plan:{...plan,members}}
 }
 export function teamState(s,member){
  try{
@@ -161,11 +182,46 @@ export function teamState(s,member){
   if(data.id===id&&data.captainSessionId===(member?s.header.parentSession:s.id))return data
  }catch{}
 }
+function evidenced(t){
+ return t.status==='completed'&&t.output?.trim()&&!/^\s*BLOCKED\b/i.test(t.output)&&(!t.verdict||t.verdict==='pass')
+}
+function verifiedRepairs(tasks){
+ const verified=new Set(),byId=new Map(tasks.map(t=>[t.id,t]))
+ for(const pass of tasks){
+  if(!evidenced(pass)||pass.verdict!=='pass'||!pass.assignee||
+     !pass.acceptanceResults?.length||!pass.acceptanceResults.every(a=>a.status==='passed'&&a.evidence?.trim())||
+     !pass.commandsRun?.some(c=>c.status==='passed'&&c.exitCode===0&&c.command?.trim()))continue
+  const pending=new Set(pass.dependencies)
+  for(const id of pending){
+   const task=byId.get(id)
+   if(!task||!evidenced(task)||!(task.updatedAt<=pass.updatedAt))continue
+   if(task.kind==='repair'&&task.assignee&&task.assignee!==pass.assignee)verified.add(task)
+   for(const dep of task.dependencies||[])pending.add(dep)
+   if(task.kind==='repair'&&task.sourceTaskId)pending.add(task.sourceTaskId)
+  }
+ }
+ return [...verified]
+}
+function covered(failure,tasks,repairs){
+ const later=repairs.filter(r=>r.updatedAt>failure.updatedAt)
+ const findings=failure.findings||[]
+ if(!findings.length)return later.some(r=>r.sourceTaskId===failure.id)
+ return findings.every(f=>f.id&&later.some(r=>r.sourceFindingIds?.includes(f.id)&&(
+  r.sourceTaskId===failure.id||r.findingSourceTaskIds?.includes(failure.id)||
+  tasks.filter(t=>t.findings?.some(x=>x.id===f.id)).length===1)))
+}
 export function closeTeam(s){
  const team=teamState(s)
  if(!team?.tasks?.length||team.phase==='staged')return 'No running team with evidence for this Goal revision.'
  if(team.members.some(m=>m.status==='working'))return 'Wait for active workers to settle.'
- if(team.tasks.some(t=>t.status!=='completed'||!t.output?.trim()||/^\s*BLOCKED\b/i.test(t.output)))return 'Resolve open tasks and supply evidence before acceptance.'
+ if(team.halted)return 'Team halted. Await an explicit resume.'
+ if(team.tasks.some(t=>t.status!=='failed'&&!evidenced(t)))return 'Resolve open tasks and supply evidence before acceptance.'
+ const failures=team.tasks.filter(t=>t.status==='failed')
+ if(failures.length){
+  const repairs=verifiedRepairs(team.tasks)
+  const missing=failures.filter(t=>!covered(t,team.tasks,repairs))
+  if(missing.length)return 'Resolve failed tasks '+missing.map(t=>t.id).join(', ')+'. Link repairs to all source findings or the failed task, then assign independent verification that depends on the repairs and records commands and acceptance results.'
+ }
 }
 export const teamRevision=s=>hash(teamState(s)?.tasks||[])
 export const coordination=['agent_teams_claim_task','agent_teams_update_task','agent_teams_status','agent_teams_send_message']

@@ -128,3 +128,50 @@ test('historical prose is inert, active task cannot grant access outside the app
  assert.throws(()=>teamArguments(s,'agent_teams_create_task',{kind:'implementation',assignee:'build3',inScope:['other/']}),/writeRoot/)
  assert.equal(move('build3').assignee,'build3')
 })
+
+test('Kimi starts authorized work even with legacy required. Explicit planning stays staged',()=>{
+ const approve=(text,kind='user',approval='required')=>teamPlan({...session,snapshotEvents:()=>[
+  {type:'user/message',data:{source:{kind},content:[{type:'text',text}]}},
+  {type:'user/message',data:{source:{kind:'goal'},content:'continue'}}
+ ]},{...plan(),approval}).approval
+ assert.equal(approve('请修复并验证'), 'automatic')
+ assert.equal(approve('继续执行'), 'automatic')
+ assert.equal(approve('先给我方案，等我批准','user','automatic'),'required')
+ assert.equal(approve('Wait for my approval','user','automatic'),'required')
+ assert.equal(approve('继续执行','plugin:other','automatic'),'required')
+ assert.equal(approve('这个怎么设计？'),'required')
+})
+
+test('resume reuses the existing board, repairs need full coverage and independent evidence',async()=>{
+ const {teamDeliverables,finalRequest}=await import('../lib/wish-ptc.js')
+ const changes=[]
+ const s={...session,id:'resuming',snapshotEvents:()=>changes}
+ const change=(operation,phase,objective='deliver')=>changes.push({type:'goal/change',data:{operation,goal:{id:'same',objective,phase,revision:changes.length+1}}})
+ change('create','active')
+ const id=teamId(s),folder=join(cwd,'.agent-teams',id)
+ mkdirSync(folder,{recursive:true})
+ const failed={id:'t1',status:'failed',updatedAt:1,findings:[{id:'A'},{id:'B'}]}
+ const repair={id:'t2',kind:'repair',status:'completed',output:'fixed',sourceTaskId:'t1',assignee:'build',sourceFindingIds:['A','B'],updatedAt:2}
+ const pass={id:'t3',kind:'verification',status:'completed',assignee:'verify',verdict:'pass',output:'checked；deliver.js 通过',dependencies:['t2'],updatedAt:3,
+  commandsRun:[{command:'node test',status:'passed',exitCode:0}],acceptanceResults:[{status:'passed',evidence:'2 passed'}]}
+ const save=(r={},p={})=>writeFileSync(join(folder,'team.json'),JSON.stringify({id,captainSessionId:s.id,members:[],tasks:[failed,{...repair,...r},{...pass,...p}]}))
+ save()
+ change('block','blocked')
+ change('resume','active')
+ assert.equal(teamId(s),id)
+ assert.equal(closeTeam(s),undefined)
+ writeFileSync(join(cwd,'deliver.js'),'ok')
+ writeFileSync(join(cwd,'.env'),'secret')
+ save({changedPaths:['.env','../other.js','missing.js']})
+ assert.deepEqual(teamDeliverables(s),['deliver.js'])
+ assert.equal(finalRequest({entry:'verify',scope:'general',taskType:'general'}).advisorRoute,'review')
+ assert.equal(finalRequest({entry:'verify',taskId:'t1'}),undefined)
+ for(const [r,p] of [[{sourceFindingIds:['A']}],[{updatedAt:0}],[{},{commandsRun:[]}],[{},{assignee:'build'}],[{},{dependencies:[]}],[{},{updatedAt:1}],[{},{acceptanceResults:[{status:'failed'}]}]]){
+  save(r,p);assert.match(closeTeam(s),/failed tasks t1/)
+ }
+ save({output:'BLOCKED by environment'})
+ assert.match(closeTeam(s),/Resolve open/)
+ change('edit','active','different')
+ assert.notEqual(teamId(s),id)
+ assert.ok(closeTeam(s))
+})

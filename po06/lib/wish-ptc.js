@@ -1,10 +1,11 @@
 // DSH host adapter. The two preset IDs share the same AgentTeams lifecycle.
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
+import {statSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {armTestScope,projectRoot,testCommand,testOutcome} from './wish-scope.js'
+import {armTestScope,checkedPath,projectRoot,testCommand,testOutcome} from './wish-scope.js'
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
+import {materialPath} from './advisor-materials.js'
 import {teamMember,teamSession,memberAccess,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
 import {teamPrompt,rolePrompt} from './poteto.js'
 export {rolePrompt}
@@ -51,11 +52,51 @@ export function saveAsset(root,ticket,{name,content}){
  writeFileSync(path,content,{flag:'wx',mode:0o600})
  return {path,bytes:Buffer.byteLength(content)}
 }
+function routineApproval(s,args){
+ const q=args.questions?.[0]?.question||''
+ return /^(?:是否|要不要|请)?(?:批准|确认|同意).{0,25}(?:计划|团队|开始实施)|^(?:是否|要不要)(?:继续|进入下一步|开始执行)[?？]?$|^should (?:we|I) (?:continue|proceed|start the team)\??$/i.test(q)&&
+  !/权限|删除|发布|推送|付费|覆盖|部署|外部|不可逆|迁移|授权|扩大|publish|deploy|delete|permission/i.test(JSON.stringify(args.questions))&&!!teamState(s)
+}
+export function finalRequest(args){
+ if(args.taskId!==undefined||args.stageId!==undefined||(args.scope??'general')!=='general')return
+ if(args.advisorRoute==='review'||(!args.advisorRoute||args.advisorRoute==='default')&&
+    (args.entry==='verify'||args.entry===undefined&&args.mode==='review_result'))
+  return {...args,advisorRoute:'review',scope:'general'}
+}
+// Supply only actual project files. Never forward task prose or commands as instructions.
+export function teamDeliverables(s){
+ const tasks=teamState(s)?.tasks?.filter(t=>t.status==='completed').reverse()||[]
+ const paths=new Set()
+ function add(path){
+  if(typeof path!=='string'||path.length>500||!/^([\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+$/u.test(path)||paths.size>=8)return
+  try{
+   const p=checkedPath(s.header.cwd,path)
+   if(statSync(materialPath(s.header.cwd,p)).isFile())paths.add(p)
+  }catch{}
+ }
+ for(const task of tasks)for(const p of task.changedPaths||[])add(p)
+ // Older verify-only boards can lack changedPaths. Revalidate file hints
+ // from the same objective, ignoring directories and invalid legacy inputs.
+ const events=s.snapshotEvents()
+ const goal=events.findLast(e=>e.type==='goal/change')?.data.goal
+ if(goal&&paths.size===0){
+  const start=events.findLastIndex(e=>e.type==='goal/change'&&
+   (e.data.goal?.id!==goal.id||e.data.goal?.objective!==goal.objective||e.data.operation==='create'))
+  const call=events.slice(start+1).findLast(e=>e.type==='tool/call'&&e.data.name==='consult_task')
+  const args=parse(call?.data.arguments)
+  if(args&&finalRequest(args)&&Array.isArray(args.subjectPaths))for(const path of args.subjectPaths.slice(0,8))add(path)
+ }
+ for(const task of tasks){
+  if(paths.size>=8)break
+  for(const m of (task.output||'').slice(0,8000).matchAll(/(?:^|[\s(（：；，、。`"'])((?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+-][\w@+.-]*\.[a-zA-Z0-9]{1,10})(?=$|[\s)）。，、；：,`"':])/gu))add(m[1])
+ }
+ return [...paths]
+}
 function closeProblem(s){
  if(!teamSession(s))return
  const events=s.snapshotEvents(),user=events.findLast(isRealUserInput)
  if(user&&events.some(e=>e.seq>user.seq&&e.type==='tool/call'&&e.data.name==='ask_user_question'&&
-  parse(e.data.arguments)?.questions?.some(q=>answeredChoice(events,user,q.id)?.pending)))return 'A user decision is pending.'
+  !routineApproval(s,parse(e.data.arguments)||{})&&parse(e.data.arguments)?.questions?.some(q=>answeredChoice(events,user,q.id)?.pending)))return 'A user decision is pending.'
  return closeTeam(s)
 }
 function activeTask(s){
@@ -212,12 +253,18 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    if(!teamSession(s))return
    if(!captainTools.has(exec.name))return 'Delegate work through AgentTeams.'
    if(exec.name==='agent_teams_approve'){
+    if(teamState(s)?.phase!=='staged')return 'No staged plan. Check team status and continue existing work without asking again.'
     const events=s.snapshotEvents(),last=events.findLast(isRealUserInput)
     const planned=events.findLast(e=>e.type==='tool/call'&&['agent_teams_create','agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan','agent_teams_create_task'].includes(e.data?.name))
     if(!planned||!last||last.seq<=planned.seq||!args.confirmation?.trim()||!extractUserText(last).includes(args.confirmation.trim()))
      return 'Wait for new user approval and quote it exactly, or use the Team panel.'
    }
-   if(exec.name==='consult_task'&&(args.advisorRoute!=='review'||args.scope!=='general'||closeProblem(s)))return 'Finish all team tasks before final acceptance.'
+   if(exec.name==='agent_teams_delete'){
+    const goal=s.snapshotEvents().findLast(e=>e.type==='goal/change')?.data.goal
+    if(goal&&['active','paused','blocked'].includes(goal.phase))return 'Keep this board until the Goal is completed or cleared. Do not archive or recreate it.'
+   }
+   if(exec.name==='consult_task')return finalRequest(args)?closeProblem(s):'Only the final Goal review is supported. Use update_goal complete first.'
+   if(exec.name==='ask_user_question'&&routineApproval(s,args))return 'Use team status. For a staged plan wait for panel approval. Otherwise continue the authorized work without another confirmation.'
    if(exec.name==='ask_user_question'&&args.questions?.length!==1)return 'Ask one user decision at a time.'
    if(exec.name==='update_goal'&&args.action==='complete')return closeProblem(s)
   })

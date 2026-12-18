@@ -16,7 +16,7 @@ test('reject invalid or ambiguous sequences before launch',async()=>{
 test('only a matching PTC complete attempt permits one Desktop review in this turn',async()=>{
  const home=mkdtempSync(join(tmpdir(),'goal-final-')),old=process.env.DSH_HOME
  process.env.DSH_HOME=home
- const cleanup=[],defs=new Map(),guards=[],listeners=[]
+ const cleanup=[],defs=new Map(),guards=[],listeners=[],middleware={}
  const effect=fn=>{const off=fn();if(typeof off==='function')cleanup.push(off)}
  const tools={schemas:()=>[...defs.values()],register:t=>{defs.set(t.name,t);return ()=>{}},guard:fn=>{guards.push(fn);return ()=>{}}}
  const agents=new Map(),stopped=[],hooks=[]
@@ -27,7 +27,7 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
  },inject(names,cb){
    if(names.join(',')==='agents,subagents,tools,systemPrompt')installWish=cb
    if(names[0]==='subagents')cb({effect,subagents:{interrupt:(id,auth)=>stopped.push([id,auth.kind,auth.agent])}})
-   if(names.includes('tools')&&names.includes('llm'))cb({effect,tools,llm:{},on:(name,fn)=>{listeners.push(name);return ()=>{}}})
+   if(names.includes('tools')&&names.includes('llm'))cb({effect,tools,llm:{},on:(name,fn)=>{listeners.push(name);middleware[name]=fn;return ()=>{}}})
  }}
  try{
   writeFileSync(join(home,'po06.json'),JSON.stringify({settingsVersion:1,enabled:true,rollout:{mode:'all'},advisor:true,readTools:true}))
@@ -81,6 +81,29 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   const state={id:teamId(session),captainSessionId:session.id,members:[],tasks:[{status:'completed',output:'tested'}]}
   const save=()=>writeFileSync(join(teamDir,'team.json'),JSON.stringify(state))
   save()
+  await denied()
+  const request={...exec,signal:AbortSignal.timeout(8000),name:'update_goal',arguments:{action:'complete',goal_id:goal.id,revision:1}}
+  const allow=async()=>({kind:'allow'}),accept=async()=>({kind:'accept'})
+  const pre=middleware['tools/pre-execute'],post=middleware['tools/post-execute']
+  const cold=mod.adapter.enableGate
+  const ensure=cold.ensure,statusFor=cold.statusFor
+  let ready=false
+  try{
+    cold.ensure=()=>ready?{enabled:true}:{status:'resolving',enabled:false}
+    cold.statusFor=()=>{ready=true;return {enabled:true}}
+    assert.equal((await pre(request,allow)).kind,'allow')
+    assert.ok(ready)
+  }finally{cold.ensure=ensure;cold.statusFor=statusFor}
+  writeFileSync(join(home,'deliver.js'),'ok')
+  state.tasks[0].changedPaths=['deliver.js']
+  save()
+  const message=guards[0](request)
+  assert.match(message,/consult_task/)
+  const resultError={isError:true,error:{message}}
+  assert.equal((await post({...request},resultError,accept)).kind,'accept')
+  const auto=await post(request,resultError,accept)
+  assert.match(auto.feedback[0].text,/codex-review-absolute-binary-required/)
+  assert.equal((await post(request,resultError,accept)).kind,'accept')
   await denied()
   assert.match(close(),/consult_task/)
   add('turn/end');await denied()

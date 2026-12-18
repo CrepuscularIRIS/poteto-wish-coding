@@ -1,6 +1,6 @@
 # Poteto Wish Coding · Wish Teams
 
-在 DSH 里和 Kimi 讨论需求。明确要做的工作由 [AgentTeams](https://github.com/NanmiCoder/dsh-agent-teams/tree/1a75e07e5e287632e53bfe7c2427933b441ed323) 拆成团队任务。Kimi 负责分工和汇报，成员直接交换接口约定、失败现象和验证结果。默认先审计划，明确要求自动执行时可以直接启动。
+在 DSH 里和 Kimi 讨论需求。明确要做的工作由 [AgentTeams](https://github.com/NanmiCoder/dsh-agent-teams/tree/1a75e07e5e287632e53bfe7c2427933b441ed323) 拆成团队任务。Kimi 负责分工和汇报，成员直接交换接口约定、失败现象和验证结果。Kimi 默认直接启动已授权的工作。明确要求先审批时，团队面板才等待确认。
 
 > 给博客加暗色模式，再修一下 CSV 导出乱码。先看看公开主题库，别换现有依赖。导出字段要改的话先问我。
 

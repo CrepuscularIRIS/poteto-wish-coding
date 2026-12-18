@@ -49,6 +49,12 @@ patch('capabilities','${TEAM_ACTIVATION_PROMPT}\\n\\n${config.captainPrompt()}',
 patch('index','captainPrompt: () => usageSectionText(TEAM_TOOL_NAMES.join(\', \'), formatProfilesForPrompt(config.profiles)),',
  `captainPrompt: () => usageSectionText(TEAM_TOOL_NAMES.join(', ')).split('\\n').filter(line =>
     !line.startsWith('2. Add each needed role once;') && !line.startsWith('10. Wait for all required tasks')).join('\\n'),`)
+patch('index','and approval="required"; automatic approval requires an explicit request to run immediately.', 'and approval="automatic" for authorized work. Stage only if the user explicitly requests plan review.')
+patch('index','Build the complete smallest useful DAG while staged.', 'Build the smallest useful DAG in the initial plan.')
+patch('index','Present the plan and end your turn for review; never approve in that planning turn.', 'Only for staged plans, present the plan and wait for review.')
+patch('tools','Use approval=required for a two-phase plan:', 'Use approval=automatic for authorized tasks. Only when the user asks to review first, use approval=required:')
+patch('tools','approval=automatic preserves the legacy immediate-execution path.', 'Do not ask again after panel approval.')
+patch('quality-gates','Escalate to the user instead of inventing another needs_revision cycle.', 'Captain should resolve remaining in-scope findings with targeted repairs and independent verification. Ask only if the scope or authority changes.')
 patch('capabilities','return agent !== undefined && states.get(agent)?.member ? TEAM_MEMBER_PROMPT : captainPrompt;',`
             if (teamMember(agent?.session)) return TEAM_MEMBER_PROMPT;
             return teamSession(agent?.session) ? captainPrompt : '';`)

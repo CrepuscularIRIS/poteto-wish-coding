@@ -9,7 +9,7 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam} from './wish-teams.js';\n":''
+ const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam,scheduleReview,captainCanWait,reviewSlot} from './wish-teams.js';\n":''
  writeFileSync(path,(src.startsWith(imports)?'':imports)+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
@@ -94,3 +94,49 @@ const kpi='(0, react_jsx_runtime.jsxs)("div", {\n'+'\t'.repeat(9)+'className: Ac
 patch('client',kpi,'!historic && WishReviewStrip(team),\n'+kpi)
 const editor='team.phase === "staged" && !historic && !readOnly && modelDirectory !== void 0 && onContinuePlanning'
 patch('client',editor,'!workspace && !historic && WishReviewStrip(team),\n'+editor)
+
+// Add the first review in the same locked commit as the worker's completion.
+// Keep upstream's own repair, re-review, attempt and artifact binding rules.
+patch('tools','let followUpSummary;',`const review = scheduleReview(fresh, task);
+                if (review) {
+                    const gate = validateCreateTask({ ...fresh, tasks: fresh.tasks.filter(t => t !== review) }, review);
+                    if (!gate.ok) throw Error(gate.error);
+                }
+                let followUpSummary;`)
+patch('tools','for (const created of followUp?.created ?? []) {',
+ 'for (const created of review ? [review] : followUp?.created ?? []) {')
+// A fully settled board can legitimately be extended after a restart. Keep
+// stopped or interrupted boards paused until the user explicitly resumes.
+patch('tools','fresh.tasks.push(task);\n                await writeTeam(stateRoot, fresh);',
+ `if (fresh.runtimeControl?.status === 'running' && !fresh.halted && fresh.tasks.length &&
+                    fresh.tasks.every(t => TERMINAL_TASK_STATUSES.includes(t.status))) {
+                    fresh.runtimeControl.ownerId = PROCESS_RUNTIME_OWNER_ID;
+                }
+                const slot = reviewSlot(fresh, task, config.maxMembers);
+                if (slot) {
+                    await validateMemberLlmSelections(ctx, [slot], exec.signal);
+                    fresh.members.push({ ...slot, id: '', status: 'idle', joinedAt: Date.now() });
+                }
+                if (kind === 'review' && fresh.tasks.some(t => t.kind === 'review' && t.reviewedTaskId === task.reviewedTaskId &&
+                    ['pending', 'claimed', 'in_progress'].includes(t.status))) throw Error('A review is already scheduled for that task.');
+                fresh.tasks.push(task);
+                await writeTeam(stateRoot, fresh);`)
+// Keep durable mail and native abnormal settlement. A successful intermediate
+// report must not produce a separate captain inference on either channel.
+patch('tools',"if (captain !== undefined && prepared.identity.kind === 'member') {",
+ `if (captain !== undefined && prepared.identity.kind === 'member' &&
+                    !(prepared.message.sourceTaskStatus === 'completed' && !isTeamPaused(prepared.fresh) && captainCanWait(prepared.fresh, captain))) {`)
+patch('mailbox',"const PREFIX = ",`import {captainCanWait} from './wish-teams.js';
+import {isTeamSuspended} from './state.js';
+const PREFIX = `)
+patch('mailbox',"if (latest?.status === 'completed' && reports.some",`if (latest?.status === 'completed' && !isTeamSuspended(team) && captainCanWait(team, payload.agent)) {
+                                redundantSettlements.add(member.id);
+                                continue;
+                            }
+                            if (latest?.status === 'completed' && reports.some`)
+patch('members','when you complete a task or hit a blocker.', 'only for actionable blockers. After a successful update_task finish without a second report.')
+patch('members','Then report once as described below and become idle.', 'On success become idle immediately.')
+patch('scheduler','Then send_message to captain with source_task_id and source_attempt_id and become idle.',
+ 'After success become idle immediately. Send a captain message with source_task_id and source_attempt_id only for actionable blockers.')
+patch('index','Handle reports/user work, then yield when waiting is all that remains: reports wake you automatically.',
+ 'Yield while workers run. Routine progress stays on the board. On final settlement read the result and close the whole Goal once.')

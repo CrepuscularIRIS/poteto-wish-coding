@@ -123,7 +123,13 @@ export function validateTeam(root,team){
  }
 }
 export function teamArguments(s,tool,args){
- if(tool==='agent_teams_create')return teamPlan(s,args)
+ if(tool==='agent_teams_create'){
+  const result=teamPlan(s,args)
+  if(result.approval==='automatic'&&result.plan.tasks.some(delivery)&&
+     events(s).findLast(e=>e.type==='goal/change')?.data.goal?.phase!=='active')
+   throw Error('Create the whole delivery Goal once before assigning writers. Keep the same Goal through review and integration.')
+  return result
+ }
  if(tool==='agent_teams_add_member'){
   const member=routedMember(s.header.cwd,args)
   scopes(s.header.cwd,[member])
@@ -168,6 +174,116 @@ function planApproval(s){
  if(/[?？]$/.test(text)&&!/(?:请|帮我|执行|修复|实现|please|implement|fix)/i.test(text))return 'required'
  return 'automatic'
 }
+// Seed plans only support ordinary tasks. Cover a batch once, including indirect
+// dependencies. A later delivery must never be attached behind its own gate.
+const open=t=>['pending','claimed','in_progress'].includes(t.status)
+const ordinary=t=>!t.kind||t.kind==='work'
+const delivery=t=>ordinary(t)&&(writer(role(t.assignee))||role(t.assignee)==='model')
+const reviewBrief='[verify] Inspect the delivered files against the original constraints. Reuse valid evidence and run the smallest independent wish_test that could disprove the result. Report concrete gaps or the checks passed, with deliverable paths. No edits or Desktop acceptance.'
+function upstream(tasks,task){
+ const byId=new Map(tasks.map(t=>[t.id,t]))
+ const ids=new Set(task.dependencies)
+ for(const id of ids)for(const dep of byId.get(id)?.dependencies||[])ids.add(dep)
+ return ids
+}
+function uncovered(tasks,sources){
+ const remaining=new Set(sources.map(t=>t.id))
+ for(const t of tasks){
+  if(role(t.assignee)!=='verify'||!ordinary(t)||['cancelled','failed'].includes(t.status))continue
+  for(const id of upstream(tasks,t))remaining.delete(id)
+ }
+ return [...remaining]
+}
+export function reviewSlot(team,task,limit=teamLimit){
+ if(!delivery(task)&&!['implementation','repair'].includes(task.kind))return
+ const active=team.members.filter(m=>m.status!=='removed')
+ if(active.some(m=>role(m.name)==='verify'&&!m.stopping))return
+ if(active.length>=Math.min(teamLimit,limit))throw Error('Reserve one slot for verify when planning delivery work.')
+ let name='verify'
+ for(let n=2;team.members.some(m=>m.name===name);n++)name='verify'+n
+ return {name,role:'Independent delivery review',provider:'litellm',model:routes.verify,reasoningEffort:'high'}
+}
+function seedReview(cwd,members,tasks){
+ const dependencies=uncovered(tasks,tasks.filter(delivery))
+ if(!dependencies.length)return tasks
+ let reviewer=members.find(m=>role(m.name)==='verify')
+ if(!reviewer){
+  if(members.length>=teamLimit)throw Error('Reserve one slot for verify when planning delivery work.')
+  reviewer=routedMember(cwd,{name:'verify',role:'Independent delivery review'})
+  members.push(reviewer)
+ }
+ let id='wish-review'
+ while(tasks.some(t=>t.id===id))id+='-1'
+ return [...tasks,{id,subject:'DS · 独立交付审查',assignee:reviewer.name,dependencies,description:reviewBrief}]
+}
+
+// Called under the native update_task lock, before the scheduler sees a
+// successful transition. No timers or additional captain tool calls.
+export function scheduleReview(team,source){
+ if(source.status!=='completed')return
+ const tasks=team.tasks
+ const formal=['implementation','repair'].includes(source.kind)
+ if(!formal&&!delivery(source))return
+ if(formal&&tasks.some(t=>t.kind==='review'&&t.reviewedTaskId===source.id&&t.status!=='cancelled'))return
+ const dependencies=formal?[source.id]:uncovered(tasks,[source,...tasks.filter(t=>delivery(t)&&open(t))])
+ if(!dependencies.includes(source.id))return
+ if(formal){
+  for(const v of tasks){
+   if(v.kind!=='verification'||!open(v))continue
+   const parents=upstream(tasks,v)
+   if(parents.has(source.id)&&!tasks.some(i=>i.kind==='integration'&&parents.has(i.id)))dependencies.push(v.id)
+  }
+ }
+ const reviewers=team.members.filter(m=>role(m.name)==='verify'&&m.status!=='removed'&&!m.stopping)
+ const load=m=>tasks.filter(t=>open(t)&&t.assignee===m.name).length
+ const reviewer=reviewers.sort((a,b)=>load(a)-load(b))[0]
+ if(!reviewer)throw Error('Add a read-only verify member for independent review.')
+ const now=Date.now()
+ const gate={id:'t'+(team.taskSeq+1),status:'pending',attempt:0,assignee:reviewer.name,
+  subject:formal?'DS · Review '+source.id:'DS · 独立交付审查',description:reviewBrief,
+  dependencies,createdAt:now,updatedAt:now,kind:formal?'review':'work'}
+ if(formal){
+  Object.assign(gate,{reviewedTaskId:source.id,objective:source.objective||source.subject,
+   acceptance:source.acceptance?.length?[...source.acceptance]:[source.subject],round:1})
+  for(const t of tasks){
+   if(t.kind==='integration'&&t.status==='pending'&&upstream(tasks,t).has(source.id)){
+    t.dependencies.push(gate.id)
+    t.updatedAt=now
+   }
+  }
+ }
+ team.taskSeq++
+ tasks.push(gate)
+ return gate
+}
+
+// A blocked DAG, failure or the final settlement must reach the captain.
+function unresolvedFailure(tasks){
+ const failures=tasks.filter(t=>t.status==='failed')
+ if(!failures.length)return false
+ const repairs=verifiedRepairs(tasks)
+ return failures.some(t=>!covered(t,tasks,repairs))
+}
+export function quietProgress(team){
+ if(!team||team.halted||team.escalated||team.phase==='staged'||unresolvedFailure(team.tasks))return false
+ return team.tasks.some(t=>open(t)&&!t.reassigning&&team.members.some(m=>m.name===t.assignee&&!m.stopping&&m.status!=='removed')&&
+  (t.status!=='pending'||(t.dependencies||[]).every(id=>team.tasks.some(d=>d.id===id&&d.status==='completed'))))
+}
+
+// The native driver waits for tree quiescence. A settlement turn cannot seal
+// a Goal. Defer a clean finish only to the exact armed Goal on this board.
+export function captainCanWait(team,agent){
+ if(quietProgress(team))return true
+ if(!team||team.halted||team.escalated||team.phase==='staged'||!team.tasks.length||
+    team.tasks.some(t=>!['completed','failed'].includes(t.status))||unresolvedFailure(team.tasks)||!teamSession(agent?.session))return false
+ try{
+  const goal=agent.ctx?.get?.('goals')?.get(agent)
+  const latest=events(agent.session).findLast(e=>e.type==='goal/change')?.data.goal
+  return goal?.phase==='active'&&goal.activation==='armed'&&goal.id===latest?.id&&
+   goal.revision===latest.revision&&team.id===teamId(agent.session)
+ }catch{return false}
+}
+
 export function teamPlan(s,args){
  const plan=args.plan,name=teamId(s)
  safeRoot(s.header.cwd,name)
@@ -175,7 +291,7 @@ export function teamPlan(s,args){
  const members=plan.members.map(m=>routedMember(s.header.cwd,m))
  scopes(s.header.cwd,members)
  if(plan.tasks.some(t=>!members.some(m=>m.name===t.assignee)))throw Error('Assign each task to one named member')
- return {...args,name,approval:planApproval(s),plan:{...plan,members}}
+ return {...args,name,approval:planApproval(s),plan:{...plan,members,tasks:seedReview(s.header.cwd,members,plan.tasks)}}
 }
 export function teamState(s,member){
  try{
@@ -217,6 +333,7 @@ export function closeTeam(s){
  if(!team?.tasks?.length||team.phase==='staged')return 'No running team with evidence for this Goal revision.'
  if(team.members.some(m=>m.status==='working'))return 'Wait for active workers to settle.'
  if(team.halted)return 'Team halted. Await an explicit resume.'
+ if(team.tasks.some(t=>t.kind==='review'&&t.status==='completed'&&t.verdict!=='pass'))return 'Independent review has no passing verdict.'
  if(team.tasks.some(t=>t.status!=='failed'&&!evidenced(t)))return 'Resolve open tasks and supply evidence before acceptance.'
  const failures=team.tasks.filter(t=>t.status==='failed')
  if(failures.length){
@@ -293,6 +410,9 @@ export function completionProblem(session,args,proof){
  const member=teamMember(session)
  const task=teamState(session,member)?.tasks.find(t=>t.id===args.task_id&&t.attemptId===args.attempt_id&&t.assignee===member.name)
  if(!task||!task.attemptId)return 'No matching active task attempt.'
+ if(task.kind==='review'&&task.round>1&&(!args.commandsRun?.some(c=>c.status==='passed'&&c.exitCode===0&&c.command?.trim())||
+    !args.acceptanceResults?.length||!args.acceptanceResults.every(a=>a.status==='passed'&&a.evidence?.trim())))
+  return 'Include the actual passing commandsRun with exitCode 0 and passed acceptanceResults with evidence for the repaired findings.'
  if(!args.output?.trim()||/^\s*BLOCKED\b/i.test(args.output))return 'Supply evidence or mark the task failed.'
  const result=proof.get(session)
  const current=result?.attempt===task.attemptId?result:undefined

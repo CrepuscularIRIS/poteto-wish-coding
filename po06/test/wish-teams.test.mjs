@@ -225,7 +225,7 @@ test('30 independent workers share one roster, including additions and replaceme
 test('large parallel teams still require disjoint writes and reserve M4 for one member',()=>{
  const members=Array.from({length:30},(_,i)=>i<10
   ? {name:'build'+i,writeRoot:'modules/m'+i}
-  : {name:'scout'+i})
+  : {name:i===27?'verify':'scout'+i})
  const tasks=members.map(({name},i)=>({id:'task'+i,assignee:name,subject:'Task '+i}))
  const route=()=>teamPlan(session,{plan:{members,tasks}})
  assert.equal(route().plan.members.filter(m=>m.model==='glm-5.4[1m]').length,10)
@@ -266,4 +266,85 @@ test('handoff placeholders cannot mint verification evidence',async()=>{
   assert.equal(placeholderCheck(cmd),true,cmd)
  for(const cmd of ['python3 check.py','echo data | grep -q data','cd /project && npm test','test -f report.md','echo before; pytest -q'])
   assert.equal(placeholderCheck(cmd),false,cmd)
+})
+
+test('one independent DS gate covers a batch of ordinary writers, not read-only work',()=>{
+ const input=plan()
+ input.plan.members.pop()
+ input.plan.tasks.pop()
+ const p=teamPlan(session,input).plan
+ assert.equal(p.tasks.length,3)
+ assert.equal(p.tasks[2].assignee,'verify')
+ assert.equal(p.members[2].model,'deepseek-v4.1-flash')
+ assert.deepEqual(p.tasks[2].dependencies,['core','ui'])
+ assert.equal(teamPlan(session,{plan:p}).plan.tasks.length,3)
+ const chain=plan()
+ chain.plan.tasks[1].dependencies=['core']
+ chain.plan.tasks[2].dependencies=['ui']
+ assert.equal(teamPlan(session,chain).plan.tasks.length,3)
+ const read={members:[{name:'scout'}],tasks:[{id:'a',subject:'Find',assignee:'scout'}]}
+ assert.equal(teamPlan(session,{plan:read}).plan.tasks.length,1)
+})
+
+test('Transport follow-up automatically binds reviews to separate implementations and holds integration',async()=>{
+ const {scheduleReview,quietProgress}=await import('../lib/wish-teams.js')
+ const team={members:['develop','build','verify','verify2'].map(name=>({name})),taskSeq:4,tasks:[
+  {id:'t1',kind:'implementation',assignee:'develop',status:'completed',subject:'A',acceptance:['real inputs']},
+  {id:'t2',kind:'implementation',assignee:'build',status:'in_progress',subject:'B',acceptance:['units']},
+  {id:'t3',kind:'verification',assignee:'develop',status:'pending',dependencies:['t1','t2']},
+  {id:'t4',kind:'integration',assignee:'build',status:'pending',dependencies:['t3']}
+ ]}
+ const [a,b,v,i]=team.tasks
+ const first=scheduleReview(team,a)
+ assert.equal(first.assignee,'verify')
+ assert.deepEqual(first.dependencies,['t1','t3'])
+ assert.equal(first.reviewedTaskId,'t1')
+ assert.equal(scheduleReview(team,a),undefined)
+ b.status='completed'
+ const second=scheduleReview(team,b)
+ assert.equal(second.assignee,'verify2')
+ assert.deepEqual(i.dependencies,['t3',first.id,second.id])
+ assert.equal(quietProgress(team),true)
+ assert.equal(scheduleReview(team,first),undefined)
+ for(const t of [v,i,first,second])t.status='completed'
+ assert.equal(quietProgress(team),false)
+ i.status='pending';second.status='failed'
+ assert.equal(quietProgress(team),false)
+ second.status='in_progress'
+ for(const flag of ['halted','escalated'])assert.equal(quietProgress({...team,[flag]:true}),false)
+})
+
+test('later ordinary work joins a pending auto gate only when acyclic',async()=>{
+ const {scheduleReview}=await import('../lib/wish-teams.js')
+ const team={members:[{name:'build'},{name:'verify'}],taskSeq:3,tasks:['a','b','c'].map(id=>({id,assignee:'build',status:'pending',dependencies:[]}))}
+ const [a,b,c]=team.tasks
+ a.status='completed'
+ const gate=scheduleReview(team,a)
+ assert.deepEqual(gate.dependencies,['a','b','c'])
+ assert.equal(team.tasks.length,4)
+ b.status='completed'
+ assert.equal(scheduleReview(team,b),undefined)
+ const d={...a,id:'d',dependencies:[gate.id]}
+ team.tasks.push(d)
+ assert.deepEqual(scheduleReview(team,d).dependencies,['d'])
+})
+
+test('the real Goal round alone replaces a clean completion wake, never an unarmed or different Goal',async()=>{
+ const {captainCanWait,teamArguments,reviewSlot}=await import('../lib/wish-teams.js')
+ const changes=[{type:'user/message',data:{source:{kind:'user'},content:'请实现'}}]
+ const s={...session,id:'quiet',snapshotEvents:()=>changes}
+ assert.throws(()=>teamArguments(s,'agent_teams_create',plan()),/Goal/)
+ const goal={id:'a',revision:1,phase:'active',activation:'armed'}
+ changes.push({type:'goal/change',data:{goal}})
+ const board={id:teamArguments(s,'agent_teams_create',plan()).name,tasks:[{status:'completed'}]}
+ const wait=fields=>captainCanWait(board,{session:s,ctx:{get:()=>({get:()=>({...goal,...fields})})}})
+ assert.equal(wait({}),true)
+ for(const changed of [{activation:'disarmed'},{phase:'paused'},{id:'b'},{revision:2}])assert.equal(wait(changed),false)
+ board.tasks[0].status='failed'
+ assert.equal(wait({}),false)
+ const add=members=>reviewSlot({members},{assignee:'build',kind:'implementation'})
+ assert.equal(add([]).model,'deepseek-v4.1-flash')
+ assert.equal(add([{name:'verify',status:'removed'}]).name,'verify2')
+ assert.equal(add([{name:'verify2'}]),undefined)
+ assert.throws(()=>add(Array.from({length:30},(_,i)=>({name:'build'+i}))),/Reserve/)
 })

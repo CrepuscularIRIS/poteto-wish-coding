@@ -16,6 +16,13 @@
 
 [角色与触发条件](docs/AUTOPILOT.md) · [24 条方法及出处](docs/KEYWORDS.md) · [授权说明](THIRD_PARTY_NOTICES.md)
 
+## 自动审查与结案
+
+- 新交付先建立一个 Goal。GLM 负责核心实现和整合，DS 同时推进互不冲突的开发、查询和复现。代码或建模交付在 30 个成员名额内预留一个只读的 DS verify。纯查询不额外派审。
+- 普通计划自动合并审查，复用已经覆盖交付的 verify 依赖。正式 implementation 和 repair 按任务绑定审查，已有复算先完成，相关整合等待审查。多个 verify 可并行。审查失败按 AgentTeams 原有规则返工，缺少可执行修复方案时交给 Kimi。
+- 正常进度留在看板。异常、阻塞和用户消息仍能唤醒 Kimi。最后由 DSH 的 Goal 回合发起结案，第一次 complete 触发 Desktop，验收通过后再次 complete 只登记完成。续跑同一个 Goal 不会重复发送验收请求。
+- 升级时同时更新 Wish 和按下方脚本适配的 AgentTeams。新建团队使用新策略，已有审查记录不回填。
+
 ## 界面验收
 
 在 Goal 中写明网页或原生应用的入口和要验证的操作。Codex Desktop 在一次验收中用 Browser Use 操作内置浏览器，用 Computer Use 操作原生窗口。两端都要求时，每端都需要独立的操作和前后画面。缺少工具或证据时标为未验证。Worker 负责开发和本地测试。纯代码与实验报告按原目标验收，无需安装 Ego。

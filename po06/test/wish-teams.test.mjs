@@ -348,3 +348,39 @@ test('the real Goal round alone replaces a clean completion wake, never an unarm
  assert.equal(add([{name:'verify2'}]),undefined)
  assert.throws(()=>add(Array.from({length:30},(_,i)=>({name:'build'+i}))),/Reserve/)
 })
+
+test('a joint verification requires current, independent coverage of every original branch and byte',async()=>{
+ const {splitVerificationReviews}=await import('../lib/wish-teams.js')
+ const file=path=>({path,present:true,sha256:'a'.repeat(64)})
+ const tasks=['a','b'].map(id=>({id,kind:'implementation',attempt:1,assignee:'build',status:'completed',changedPaths:[id]}))
+ const prior={kind:'verification',dependencies:['a','b'],updatedAt:5,reviewedArtifacts:['a','b'].map(file)}
+ const reviews=tasks.map(t=>({id:'r'+t.id,kind:'review',status:'completed',verdict:'pass',assignee:'verify',createdAt:7,
+  reviewedTaskId:t.id,reviewedAttempt:1,reviewedArtifacts:[file(t.id)]}))
+ const check=(r=reviews,issues=[{path:'a'},{path:'b'}])=>splitVerificationReviews({tasks},prior,r,issues)
+ assert.deepEqual(check(),['ra','rb'])
+ assert.equal(check([reviews[0]]),undefined)
+ for(const diff of [{assignee:'build'},{createdAt:4},{reviewedTaskId:'a'},{reviewedAttempt:0},{reviewedArtifacts:[file('a')]},{verdict:'reject'}])
+  assert.equal(check([reviews[0],{...reviews[1],...diff}]),undefined)
+ assert.equal(check(reviews,[{message:'attempt changed'}]),undefined)
+ assert.equal(check(reviews,[{path:'new-file'}]),undefined)
+})
+
+test('same finding id on two branches requires the right repair and an independent, bound review',()=>{
+ const s={...session,id:'two-repairs'}
+ const id=teamId(s),folder=join(cwd,'.agent-teams',id)
+ mkdirSync(folder,{recursive:true})
+ const tasks=['a','b'].flatMap(x=>[
+  {id:'fail'+x,kind:'review',status:'failed',reviewedTaskId:x,updatedAt:1,findings:[{id:'F1',file:x}]},
+  {id:'fix'+x,kind:'repair',attempt:1,sourceTaskId:x,assignee:'build',status:'completed',updatedAt:2,output:'repaired',changedPaths:[x],sourceFindingIds:['F1']},
+  {id:'pass'+x,kind:'review',reviewedTaskId:'fix'+x,reviewedAttempt:1,reviewedArtifacts:[{path:x,present:true,sha256:'a'.repeat(64)}],
+   assignee:'verify',status:'completed',updatedAt:3,output:'checked',verdict:'pass',dependencies:[],
+   commandsRun:[{status:'passed',command:'test',exitCode:0}],acceptanceResults:[{status:'passed',evidence:'checked'}]}
+ ])
+ function check(delta={}){
+  writeFileSync(join(folder,'team.json'),JSON.stringify({id,captainSessionId:s.id,members:[],tasks:[...tasks.slice(0,5),{...tasks[5],...delta}]}))
+  return closeTeam(s)
+ }
+ assert.equal(check(),undefined)
+ for(const delta of [{reviewedAttempt:0},{reviewedArtifacts:[]},{assignee:'build'},{reviewedTaskId:'fixa'},{commandsRun:[]}])
+  assert.match(check(delta),/failed tasks failb/)
+})

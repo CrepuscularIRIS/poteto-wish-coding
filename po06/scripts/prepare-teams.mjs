@@ -140,3 +140,18 @@ patch('scheduler','Then send_message to captain with source_task_id and source_a
  'After success become idle immediately. Send a captain message with source_task_id and source_attempt_id only for actionable blockers.')
 patch('index','Handle reports/user work, then yield when waiting is all that remains: reports wake you automatically.',
  'Yield while workers run. Routine progress stays on the board. On final settlement read the result and close the whole Goal once.')
+
+// Tauri boots DSH with --input-type=module --eval. The file-backed audit
+// worker needs no host eval flags or preloads. Never retry with an empty audit.
+patch('workspace-audit-service',
+ "new Worker(this.options.workerUrl ?? new URL('./workspace-audit-worker.js', import.meta.url))",
+ "new Worker(this.options.workerUrl ?? new URL('./workspace-audit-worker.js', import.meta.url), {execArgv: []})")
+patch('quality-gates','export function verdictAuditNotes(team, audit = {}) {',
+ "import {splitVerificationReviews} from './wish-teams.js';\nexport function verdictAuditNotes(team, audit = {}) {")
+patch('quality-gates','// A drifted gate without a sound covering verdict',
+ `const branches = splitVerificationReviews(team, item, sound, found);
+        if (branches) {
+            notes.push({ taskId: item.id, level: 'warning', message: detail + ' — superseded jointly by ' + branches.join(', ') + ' on current bytes' });
+            continue;
+        }
+        // A drifted gate without a sound covering verdict`)

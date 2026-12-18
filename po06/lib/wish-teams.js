@@ -303,6 +303,42 @@ export function teamState(s,member){
 function evidenced(t){
  return t.status==='completed'&&t.output?.trim()&&!/^\s*BLOCKED\b/i.test(t.output)&&(!t.verdict||t.verdict==='pass')
 }
+// AgentTeams has already checked each sound verdict against the live workspace.
+// A joint verification can be superseded by separate reviews only if every
+// original branch has a full review, with no unaccounted files or attempt gaps.
+function bindsTarget(review,target){
+ return target?.status==='completed'&&review.kind==='review'&&review.status==='completed'&&review.verdict==='pass'&&
+  review.assignee&&target.assignee&&review.assignee!==target.assignee&&review.reviewedTaskId===target.id&&
+  target.attempt>0&&review.reviewedAttempt===target.attempt&&!review.reviewedGaps?.length&&!review.reviewedDuringDrift?.length&&
+  target.changedPaths?.length&&target.changedPaths.every(path=>review.reviewedArtifacts?.some(a=>
+   a.path===path&&a.present===true&&!a.unreadable&&/^[a-f0-9]{64}$/.test(a.sha256)))
+}
+export function splitVerificationReviews(team,prior,sound,issues){
+ if(prior.kind!=='verification'||prior.dependencies?.length<2||!prior.reviewedArtifacts?.length||
+    !issues.length||issues.some(i=>!i.path))return
+ const byId=new Map(team.tasks.map(t=>[t.id,t]))
+ const bound=new Set(),reviews=[]
+ for(const id of prior.dependencies){
+  const origin=byId.get(id)
+  if(origin?.kind!=='implementation'||origin.status!=='completed'||!origin.changedPaths?.length)return
+  const review=sound.findLast(candidate=>{
+   if(!(candidate.createdAt>prior.updatedAt)||candidate.assignee===origin.assignee)return false
+   let target=byId.get(candidate.reviewedTaskId)
+   if(!bindsTarget(candidate,target))return false
+   const seen=new Set()
+   while(target?.kind==='repair'&&!seen.has(target.id)){
+    seen.add(target.id)
+    target=byId.get(target.sourceTaskId)
+   }
+   return target===origin&&origin.changedPaths.every(path=>candidate.reviewedArtifacts.some(a=>
+    a.path===path&&a.present===true&&!a.unreadable&&/^[a-f0-9]{64}$/.test(a.sha256)))
+  })
+  if(!review)return
+  reviews.push(review.id)
+  for(const path of origin.changedPaths)bound.add(path)
+ }
+ if(prior.reviewedArtifacts.every(a=>bound.has(a.path))&&issues.every(i=>bound.has(i.path)))return reviews
+}
 function verifiedRepairs(tasks){
  const verified=new Set(),byId=new Map(tasks.map(t=>[t.id,t]))
  for(const pass of tasks){
@@ -310,6 +346,8 @@ function verifiedRepairs(tasks){
      !pass.acceptanceResults?.length||!pass.acceptanceResults.every(a=>a.status==='passed'&&a.evidence?.trim())||
      !pass.commandsRun?.some(c=>c.status==='passed'&&c.exitCode===0&&c.command?.trim()))continue
   const pending=new Set(pass.dependencies)
+  const target=byId.get(pass.reviewedTaskId)
+  if(target?.kind==='repair'&&bindsTarget(pass,target))pending.add(target.id)
   for(const id of pending){
    const task=byId.get(id)
    if(!task||!evidenced(task)||!(task.updatedAt<=pass.updatedAt))continue
@@ -326,7 +364,9 @@ function covered(failure,tasks,repairs){
  if(!findings.length)return later.some(r=>r.sourceTaskId===failure.id)
  return findings.every(f=>f.id&&later.some(r=>r.sourceFindingIds?.includes(f.id)&&(
   r.sourceTaskId===failure.id||r.findingSourceTaskIds?.includes(failure.id)||
-  tasks.filter(t=>t.findings?.some(x=>x.id===f.id)).length===1)))
+  (failure.reviewedTaskId&&r.sourceTaskId===failure.reviewedTaskId&&f.file&&r.changedPaths?.includes(f.file)&&
+   tasks.filter(t=>t.reviewedTaskId===failure.reviewedTaskId&&t.findings?.some(x=>x.id===f.id&&x.file===f.file)).length===1)||
+  (!failure.reviewedTaskId&&tasks.filter(t=>t.findings?.some(x=>x.id===f.id)).length===1))))
 }
 export function closeTeam(s){
  const team=teamState(s)

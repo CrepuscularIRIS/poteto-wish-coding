@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:net'
-import {chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {chmodSync,readFileSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {desktopPipe,matchingProject,desktopAcceptance,desktopVerdict} from '../lib/codex-review.js'
@@ -55,6 +55,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   if(p.tool==='list_projects')value={projects:[{projectKind:'local',projectId:'A',hostId:'local',rootPaths:[__dirname]}]}
   if(['create_thread','send_message_to_thread'].includes(p.tool)){
    assert.equal(++sends,1)
+   require('node:fs').appendFileSync(__dirname+'/dispatches','1')
+   if(model==='ambiguous')return console.log(JSON.stringify({id,result:{isError:true}}))
    assert.equal(args.thinking,'medium');assert.match(args.prompt,/test goal/)
    assert.match(args.prompt,/main.js/);assert.match(args.prompt,/玩家/);assert.match(args.prompt,/^Review our process against my original goal,/);assert.ok(args.prompt.length<550)
    assert.doesNotMatch(args.prompt,/review_probe|review_inspect|requests|JSON|should not leak|sha256/i)
@@ -98,6 +100,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   run.cfg.approvalMode='approve-for-me'
   assert.equal((await review()).reviewStatus,'no-findings')
   assert.equal(run.approvalsReviewer,'auto_review')
+  const count=()=>readFileSync(join(root,'dispatches'),'utf8').length
+  const before=count()
+  run.attemptPath=join(root,'concurrent.attempt')
+  const results=await Promise.allSettled(['rev1','rev2'].map(key=>desktopAcceptance({...run,key},{
+    subjects:[{path:'main.js'}],signal:AbortSignal.timeout(8000)})))
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.match(results.find(r=>r.status==='rejected').reason.message,/codex-review-in-progress/)
+  assert.equal(count(),before+1)
+  run.attemptPath=join(root,'failed.attempt')
+  run.cfg.model='ambiguous'
+  await assert.rejects(review(),/codex-desktop send_message_to_thread/)
+  run.cfg.model='gpt-6.3-astra'
+  await assert.rejects(review(),/already-dispatched/)
+  assert.equal(count(),before+2)
+  delete run.attemptPath
   run.cfg.model='sidebar-failure'
   const events=[];run.onEvent=e=>events.push(e)
   assert.equal((await review()).reviewStatus,'no-findings')

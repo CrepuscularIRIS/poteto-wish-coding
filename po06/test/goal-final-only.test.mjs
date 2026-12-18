@@ -32,6 +32,14 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
  try{
   writeFileSync(join(home,'po06.json'),JSON.stringify({settingsVersion:1,enabled:true,rollout:{mode:'all'},advisor:true,readTools:true}))
   const mod=await import('../lib/index.js?final-only')
+  const oldGoal={id:'older-order',revision:2,objective:'first'}
+  const oldKey=createHash('sha256').update(JSON.stringify(['first','goal',oldGoal.id,2,'first'])).digest('hex').slice(0,32)
+  mkdirSync(join(home,'autopilot-reviews'),{recursive:true})
+  writeFileSync(join(home,'autopilot-reviews',oldKey+'.json'),JSON.stringify({codexThreadId:'old-thread'}))
+  const latest={...oldGoal,revision:7,objective:'after repair'}
+  assert.equal(mod.desktopAttempt('first',latest,[{type:'goal/change',data:{goal:oldGoal}}]).spent,true)
+  assert.equal(mod.desktopAttempt('restored',latest,[]).spent,true)
+  assert.equal(mod.desktopAttempt('first',{...latest,id:'independent'},[]).spent,false)
   // Legacy enabled flag must never opt old installs back into handoff reviews.
   mod.apply(ctx,{metaSupervisor:true,acceptanceUI:{binary:'unused'},codexReview:{binary:'invalid-test-only',uiCheckpoints:true}})
   const events=[{type:'user/message',seq:1,data:{id:'u',source:{kind:'user'},content:[{type:'text',text:'验收网页点击'}]}}]
@@ -137,8 +145,17 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   add('user/message',{source:{kind:'goal'},content:'重试 Codex 验收'})
   assert.match(close(),/already dispatched/)
   add('user/message',{source:{kind:'user'},content:'重试 Codex 验收'})
-  assert.match(close(),/consult_task/)
-  writeFileSync(path+'.attempt-'+events.length,'{}')
+  assert.match(close(),/already dispatched/)
+  add('user/message',{source:{kind:'user'},content:'retry Codex acceptance'})
+  assert.match(close(),/already dispatched/)
+  // A compacted/forked session may have lost the original goal/change.
+  const history=events.splice(0)
+  add('user/message',{source:{kind:'user'},content:'resume'})
+  add('goal/change',{goal:{...goal,revision:5,objective:'repair'}})
+  assert.match(close({revision:5}),/already dispatched/)
+  add('goal/change',{goal:{...goal,id:'goal-independent'}})
+  assert.match(close({goal_id:'goal-independent'}),/consult_task/)
+  events.splice(0,events.length,...history)
   assert.match(close(),/already dispatched/)
   writeFileSync(path,JSON.stringify({goalRevision:1,acceptanceSurface:'browser',id:'prior',codexThreadId:'thread',reviewStatus:'incomplete',pending:['test'],sources:[]}))
   assert.match(close(),/already dispatched/)

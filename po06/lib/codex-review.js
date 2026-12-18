@@ -1,7 +1,7 @@
 import {goalUISurfaces} from './autopilot.js'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
 import {relative,isAbsolute,sep,join,dirname} from 'node:path'
 import {createHash} from 'node:crypto'
 
@@ -197,7 +197,10 @@ export function desktopVerdict(turn,surface,text,title){
 
 const inFlight=new Set()
 export async function desktopAcceptance(run,{signal,subjects}){
-  const key=run.key||run
+  const key=run.attemptPath||run.key||run
+  // Coalesce revisions before creating a visible Desktop thread. The exclusive
+  // write immediately before submission also covers other processes and restarts.
+  if(run.attemptPath&&existsSync(run.attemptPath))throw Error('codex-review-already-dispatched')
   if(inFlight.has(key))throw Error('codex-review-in-progress')
   inFlight.add(key)
   try{return await review(run,signal,subjects)}

@@ -357,6 +357,28 @@ function readReceipt(path){
   try{return JSON.parse(readFileSync(path,'utf8'))}catch{return null}
 }
 
+// One paid dispatch per native Goal. Evidence stays bound to the exact revision.
+export function desktopAttempt(sid,goal,events){
+  if(typeof goal?.id!=='string'||!goal.id.trim())throw Error('desktop-goal-id-required')
+  const dir=join(DSH_HOME,'autopilot-reviews')
+  const id=createHash('sha256').update(goal.id).digest('hex')
+  const path=join(dir,'goal-'+id+'.attempt')
+  if(existsSync(path))return {path,spent:true}
+  // Older versions keyed attempts on the earliest visible revision and receipts
+  // on the reviewed revision. Preserve either before history can be compacted.
+  const keys=new Set([reviewKey(sid,goal)])
+  for(const e of events)if(e.type==='goal/change'&&e.data?.goal?.id===goal.id)
+    keys.add(reviewKey(sid,e.data.goal))
+  for(const key of keys){
+    const old=join(dir,key+'.json')
+    if(!existsSync(old+'.attempt')&&!existsSync(old+'.recheck.attempt')&&!readReceipt(old)?.codexThreadId)continue
+    try{writeFileSync(path,JSON.stringify({legacyKey:key}),{flag:'wx',mode:0o600})}
+    catch(e){if(e.code!=='EEXIST')throw e}
+    return {path,spent:true}
+  }
+  return {path,spent:false,requestSeq:events.findLast(isRealUserInput)?.seq??-1}
+}
+
 export function normalizeFinalReviewRequest(args={}) {
   if ((args.entry===undefined?args.mode==='review_result':args.entry==='verify') && args.taskType==='long_horizon'
       && (!args.advisorRoute||['default','architecture'].includes(args.advisorRoute))
@@ -2491,20 +2513,6 @@ let syncAdvisorToolsRef=null
         return false
       }
     }
-    function explicitRetry(request,path){
-      if(!request)return false
-      if(!/^(重试\s*Codex\s*验收|retry Codex acceptance)[。.!！]?$/i.test(extractUserText(request).trim()))return false
-      return readReceipt(path)?.requestSeq<request.seq&&!existsSync(path+'-'+request.seq)
-    }
-    // Receipts remain revision-bound. An edit, pause/resume or hot reload
-    // must not silently buy a second Desktop turn for the same Goal.
-    function desktopAttempt(sid,goal,events){
-      const first=events.find(e=>e.type==='goal/change'&&e.data?.goal?.id===goal.id)?.data.goal||goal
-      const path=join(DSH_HOME,'autopilot-reviews',reviewKey(sid,first)+'.json.attempt')
-      const user=events.findLast(isRealUserInput)
-      const retry=explicitRetry(user,path)
-      return {path:retry?path+'-'+user.seq:path,retry,requestSeq:user?.seq??-1}
-    }
     function closeScope(session,goal,events){
       const boundary=events.findLast(e=>['turn/start','turn/end','goal/change','agent-preset/selected'].includes(e.type)||
         (e.type==='user/message'&&(e.data?.source?.kind==='goal'||isRealUserInput(e))))
@@ -2610,7 +2618,7 @@ let syncAdvisorToolsRef=null
             root:runtime.cwd,enabled:true,cfg:codex?{...codex,...cfg}:cfg,investigation,depth:fullGoalReview?'full':'lite',trace:[]}
           if(codex){
             const attempt=desktopAttempt(sid,goal,events)
-            if(existsSync(attempt.path)||(!attempt.retry&&readReceipt(receiptPath)?.codexThreadId))
+            if(attempt.spent)
               return {ok:false,reason:'codex-review-already-dispatched',note:'Do not resend. Report missing evidence and stop.'}
             if(wish.enabled(session)){
               if(wish.closeProblem(session))return {ok:false,reason:'wish-tickets-not-ready'}
@@ -2651,7 +2659,7 @@ let syncAdvisorToolsRef=null
                 catch(error){scope.logger?.warn?.('Could not update Desktop review panel: '+error.message)}
               }
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
-                instruction:'One Desktop acceptance completed. Report what was observed. Resolve findings locally, never auto-resend.'}
+                instruction:'One Desktop acceptance completed. Report what was observed. Resolve findings locally, never resend for this Goal.'}
               // A text report alone does not disarm DSH's automatic Goal rounds.
               // Stop only after the terminal receipt is durable, against its exact revision.
               if(codex&&receipt.codexThreadId&&wish.enabled(session)&&receipt.wishRevision===wish.revision(session)&&
@@ -2816,7 +2824,7 @@ let syncAdvisorToolsRef=null
               const surface=goalAcceptanceSurface(goal.objective)
               if(pluginConfig.codexReview){
                 const attempt=desktopAttempt(sid,goal,events)
-                if(!attempt.retry&&(existsSync(attempt.path)||receipt?.codexThreadId||existsSync(path+'.attempt'))){
+                if(attempt.spent){
                   closing.delete(sid)
                   const expected=surface||receipt?.acceptanceSurface
                   const uiOK=expected==='code'||receipt?.uiEvidence?.some(e=>e.surface===expected&&e.action&&e.before&&e.after)
@@ -3000,7 +3008,7 @@ let syncAdvisorToolsRef=null
           proposals:sid=>proposalStore.list(sid).filter(x=>x.action!=='note'),
           proposalDecision:args=>proposalDecision?.(args)||{ok:false,reason:'proposal-engine-disabled'},
           lensList:()=>lensRegistry.list(),lensSearch:q=>({domains:lensRegistry.search(q),drafts:lensRegistry.searchDrafts(q)}),lensCards:(cwd,q)=>lensRegistry.readCards({header:{cwd}},q),lensImport:args=>lensRegistry.importLens(args),lensBind:args=>lensRegistry.bind(args),
-           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1','wish-teams-v2','poteto-methods-v2',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
+           capabilityStatus: sid => ({...adapter.capability.status(sid),moduleUrl:import.meta.url,pipelineRevision:'single-run-1',features:['transport-retry','tool-result-continuation','independent-investigation-1','one-final-review-1',...(metaSupervisor?['meta-supervisor-1','proposal-engine-1','lens-registry-1']:[]),'autopilot-events-v1','goal-review-probe-v1','review-ui-isolated-v1','wish-teams-v2','poteto-methods-v2',...(pluginConfig.codexReview?['codex-desktop-review-v1','codex-final-only-v1','review-budget-v1','desktop-order-once-v2','desktop-native-once-v1']:[])],optimization:sid ? (()=>{const run=adapter.optimizationRuns.get(sid);return run?{runId:run.runId,generation:run.generation,status:run.status,packetChars:adapter.optimizationRuns.packet(sid).length}:null})() : null}),
            optimizerStatus: sid => sid ? optimizerRequests.get(String(sid)) || null : null,
           // P11：前置拦截的按需解释（客户端拦下发送后调它；失败即由客户端按原文放行）
           interpret: (p) => runInterceptInput(ctx, p),

@@ -64,3 +64,29 @@ patch('harness-compat','...request, signal: spec.signal, delivery:',"...request,
 // A peer can be inside a slow tool when its colleague finishes. Preserve only
 // same-attempt peer facts. Failed/reassigned work and captain mail stay unchanged.
 patch('mailbox','message.sourceTaskStatus === task.status)',"message.sourceTaskStatus === task.status || (message.to !== CAPTAIN_KEY && task.status === 'completed' && message.sourceTaskStatus === 'in_progress'))")
+
+// Show external acceptance next to the native task counts, including cold sessions.
+patch('snapshot',"import { readdir } from 'node:fs/promises';",
+ "import { readdir } from 'node:fs/promises';\nimport {panelReview} from './wish-teams.js';")
+patch('snapshot','teamId: state.id,','teamId: state.id, wishReview: panelReview(state),')
+function WishReviewStrip(team){
+ const h=react_jsx_runtime.jsx
+ const review=team.wishReview
+ const labels={running:'验收中',findings:'需修复',incomplete:'证据不足',unavailable:'验收中断',previous:'上次验收 · 任务已更新','no-findings':'验收通过'}
+ const mode=team.phase==='staged'?'Kimi · 等待计划审批':team.halted?'Kimi · 团队已停止':'Kimi · 自主推进'
+ const tone=review?.status==='no-findings'?'#3bb77a':['findings','unavailable','incomplete'].includes(review?.status)?'#e3a241':'#699cf2'
+ const detail=[review?.model,review?.effort,review?.surface==='code'?'代码验收':review?.surface,
+   review?.commands!=null?review.commands+' 条成功命令':''].filter(Boolean).join(' · ')
+ return h('div',{'data-wish-review':review?.status||'none',style:{display:'flex',alignItems:'center',gap:'6px 12px',flexWrap:'wrap',
+  padding:'8px 10px',borderRadius:8,background:'rgba(115,145,190,.09)',fontSize:12,lineHeight:1.5},
+  children:[h('strong',{children:mode},'mode'),
+   h('span',{style:{color:tone,fontWeight:600},children:'Codex Desktop · '+(labels[review?.status]||'暂无验收记录')},'verdict'),
+   detail&&h('span',{style:{opacity:.8},children:detail},'model'),
+   review?.thread&&h('a',{href:'codex://threads/'+review.thread,target:'_blank',rel:'noopener noreferrer',
+    title:review.thread,style:{marginLeft:'auto',color:'#699cf2',textDecoration:'underline'},children:'打开验收会话 ↗'},'thread')]})
+}
+patch('client','const heroTone = discarded || stopped ?',WishReviewStrip.toString()+'\n const heroTone = discarded || stopped ?')
+const kpi='(0, react_jsx_runtime.jsxs)("div", {\n'+'\t'.repeat(9)+'className: ActivityPanel_module_css_default.heroKpiGrid,'
+patch('client',kpi,'!historic && WishReviewStrip(team),\n'+kpi)
+const editor='team.phase === "staged" && !historic && !readOnly && modelDirectory !== void 0 && onContinuePlanning'
+patch('client',editor,'!workspace && !historic && WishReviewStrip(team),\n'+editor)

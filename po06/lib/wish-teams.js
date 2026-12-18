@@ -1,6 +1,7 @@
 // Policy only. AgentTeams owns task state, dependencies, attempts, delivery and recovery.
 import {createHash} from 'node:crypto'
-import {readFileSync,statSync,lstatSync} from 'node:fs'
+import {readFileSync,statSync,lstatSync,mkdirSync,writeFileSync,renameSync} from 'node:fs'
+import {homedir} from 'node:os'
 import {join,isAbsolute,dirname} from 'node:path'
 import {canRead,canEdit,checkedPath,contains,projectRoot} from './wish-scope.js'
 
@@ -224,8 +225,35 @@ export function closeTeam(s){
  }
 }
 export const teamRevision=s=>hash(teamState(s)?.tasks||[])
+
+// Display cache only. Never read this to authorize work or to close a Goal.
+// A recreated board can share the old team id, so bind the creation time too.
+function panelPath(team,home){
+ return join(home,'autopilot-reviews','teams',hash([team.captainSessionId,team.id,team.createdAt])+'.json')
+}
+export function publishReview(team,info,home){
+ if(!team?.createdAt||!team.captainSessionId||!info?.wishRevision)return
+ const file=panelPath(team,home)
+ const data={status:info.reviewStatus,thread:info.codexThreadId,model:info.model,effort:info.effort,
+  surface:info.acceptanceSurface,commands:info.commands?.length,revision:info.wishRevision,time:Date.now()}
+ mkdirSync(dirname(file),{recursive:true,mode:0o700})
+ const temp=file+'.'+process.pid+'.tmp'
+ writeFileSync(temp,JSON.stringify(data),{mode:0o600})
+ renameSync(temp,file)
+}
+export function panelReview(team,home=process.env.DSH_HOME||join(process.env.USERPROFILE||process.env.HOME||homedir(),'.dsh')){
+ if(!team?.createdAt||!/^wish-[a-f0-9]{24}$/.test(team.id))return
+ try{
+  const data=JSON.parse(readFileSync(panelPath(team,home),'utf8'))
+  if(!['running','no-findings','findings','incomplete','unavailable'].includes(data.status))return
+  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data.thread))delete data.thread
+  if(data.status==='running'&&Date.now()-data.time>16*60*1000)data.status='incomplete'
+  if(data.revision!==hash(team.tasks||[]))data.status='previous'
+  return data
+ }catch{return undefined}
+}
 export const coordination=['agent_teams_claim_task','agent_teams_update_task','agent_teams_status','agent_teams_send_message']
-export const captainTools=new Set(['agent_teams_create','agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan','agent_teams_status','agent_teams_send_message','agent_teams_approve','agent_teams_reassign_task','agent_teams_create_task','agent_teams_resume','agent_teams_delete','update_goal','create_goal','get_goal','consult_task','ask_user_question'])
+export const captainTools=new Set(['agent_teams_create','agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan','agent_teams_status','agent_teams_send_message','agent_teams_approve','agent_teams_reassign_task','agent_teams_create_task','agent_teams_resume','agent_teams_delete','update_goal','create_goal','get_goal','consult_task'])
 const readers=['read','read_image','grep','glob','ops_glob','ops_grep','ops_inspect_local_file']
 const rea=['inspect_model_artifact','inspect_android_package','inspect_apk_signature','inspect_managed_artifact','inspect_binary_layout'].map(k=>'mcp__rea__'+k)
 export function memberTools(r){

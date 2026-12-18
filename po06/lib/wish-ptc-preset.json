@@ -24,11 +24,6 @@
       "name": "@deepseek-ai/dsh-tool-goal"
     },
     {
-      "id": "tool-ask-user",
-      "name": "@deepseek-ai/dsh-tool-ask-user",
-      "config": { "mode": "timed", "timeout": 5 }
-    },
-    {
       "id": "compaction",
       "name": "cordis:group",
       "group": true,

@@ -36,6 +36,7 @@
     "steps": "Name the state owner, legal transitions and forbidden outcomes. Try duplicate delivery, interruption, stale responses and out-of-order completion. Preserve each counterexample as a regression."
   },
   "5": {
+    "focus": "interview",
     "label": "复述愿望",
     "role": "router",
     "when": "Only for material ambiguity, briefly check your understanding.",
@@ -77,6 +78,7 @@
     "steps": "Report only changes since the last user message, what was actually verified, what remains blocked and the one next decision, if any. Omit internal task chatter."
   },
   "10": {
+    "focus": "interview",
     "label": "说清自动化目标",
     "role": "router",
     "when": "For automation clarify the outcome only if unknown.",
@@ -93,6 +95,7 @@
     "steps": "Trace a representative input to its output. Identify the human judgment, the exception path and what must never happen. Keep mandatory rules separate from incidental manual steps."
   },
   "12": {
+    "focus": "interview",
     "label": "挖出例外",
     "role": "router",
     "when": "Ask only about a preference, exception or permission that changes what can be done.",

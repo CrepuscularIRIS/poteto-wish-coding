@@ -1,4 +1,5 @@
 import {desktopAcceptance} from './codex-review.js'
+import {teamState,publishReview} from './wish-teams.js'
 import {artifactHash,localEvidencePath} from './advisor-subjects.js'
 // Wish Specializer host integration: one pre-send optimization run, one final packet.
 // The session observer records submitted packets; it never starts another optimization.
@@ -2614,6 +2615,12 @@ let syncAdvisorToolsRef=null
             if(wish.enabled(session)){
               if(wish.closeProblem(session))return {ok:false,reason:'wish-tickets-not-ready'}
               independentRun.wishRevision=wish.revision(session)
+              const board=teamState(session)
+              independentRun.panel=reviewStatus=>{
+                try{publishReview(board,{reviewStatus,wishRevision:independentRun.wishRevision,codexThreadId:independentRun.codexThreadId,
+                  model:cfg.model,effort:cfg.reasoningEffort,acceptanceSurface:independentRun.surface},DSH_HOME)}
+                catch(error){scope.logger?.warn?.('Could not update Desktop review panel: '+error.message)}
+              }
             }
             independentRun.requestSeq=attempt.requestSeq
             independentRun.attemptPath=attempt.path
@@ -2639,6 +2646,10 @@ let syncAdvisorToolsRef=null
               const id=childId, receipt={id,model:cfg.model,effort:cfg.reasoningEffort,coverage:report.report?.reviewCoverage,summary:report.report?.summary,...(codex?{codexThreadId:independentRun.codexThreadId,wishRevision:independentRun.wishRevision,codexProjectId:independentRun.codexProjectId,nativeTurnId:report.independentInspection?.turnId,commands:report.independentInspection?.commands,approvalsReviewer:independentRun.approvalsReviewer}:{}),evidenceRecheck,acceptanceSurface:args.acceptanceSurface||'code',uiEvidence,sources:[...sources.values()],pending,reviewStatus:report.reviewStatus,goalRevision:goal?.revision}
               mkdirSync(dirname(receiptPath),{recursive:true,mode:0o700})
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
+              if(codex&&wish.enabled(session)){
+                try{publishReview(teamState(session),receipt,DSH_HOME)}
+                catch(error){scope.logger?.warn?.('Could not update Desktop review panel: '+error.message)}
+              }
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
                 instruction:'One Desktop acceptance completed. Report what was observed. Resolve findings locally, never auto-resend.'}
               // A text report alone does not disarm DSH's automatic Goal rounds.

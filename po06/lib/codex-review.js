@@ -190,7 +190,11 @@ export async function desktopAcceptance(run,{signal,subjects}){
   const key=run.key||run
   if(inFlight.has(key))throw Error('codex-review-in-progress')
   inFlight.add(key)
-  try{return await review(run,signal,subjects)}finally{inFlight.delete(key)}
+  try{return await review(run,signal,subjects)}
+  catch(error){
+    if(error.message!=='codex-review-already-dispatched')run.panel?.('unavailable')
+    throw error
+  }finally{inFlight.delete(key)}
 }
 
 async function review(run,signal,subjects){
@@ -242,6 +246,7 @@ async function review(run,signal,subjects){
     if(!task.threadId||task.hostId!=='local')throw Error('codex-desktop-unexpected-target')
     run.codexThreadId=task.threadId
     run.codexProjectId=projectId
+    run.panel?.('running')
     run.onEvent?.({kind:'tool',tool:'codex',target:task.threadId,ok:true})
     let afterCursor
     const deadline=Date.now()+900000

@@ -175,3 +175,32 @@ test('resume reuses the existing board, repairs need full coverage and independe
  assert.notEqual(teamId(s),id)
  assert.ok(closeTeam(s))
 })
+
+test('Desktop panel tracks real receipts separately from the worker verdict',async t=>{
+ const {panelReview,publishReview}=await import('../lib/wish-teams.js')
+ const {rmSync}=await import('node:fs')
+ const home=mkdtempSync(join(tmpdir(),'wish-panel-'))
+ t.after(()=>rmSync(home,{recursive:true,force:true}))
+ const captain={...session,id:'panel-captain',header:{...session.header,cwd:home}}
+ const state={id:teamId(captain),createdAt:1,captainSessionId:captain.id,tasks:[{id:'t1',status:'completed',verdict:'pass'}]}
+ const dir=join(home,'.agent-teams',state.id)
+ mkdirSync(dir,{recursive:true})
+ writeFileSync(join(dir,'team.json'),JSON.stringify(state))
+ const {teamRevision}=await import('../lib/wish-teams.js')
+ const thread='01a28767-959f-7682-9bac-b8636a0c0000'
+ const info={wishRevision:teamRevision(captain),reviewStatus:'running',codexThreadId:thread}
+ assert.equal(panelReview(state,home),undefined)
+ publishReview(state,info,home)
+ assert.equal(panelReview(state,home).status,'running')
+ publishReview(state,{...info,reviewStatus:'findings',commands:['cmd1'],summary:'private content'},home)
+ const visible=panelReview(state,home)
+ assert.equal(visible.status,'findings')
+ assert.equal(visible.commands,1)
+ assert.equal(visible.thread,thread)
+ assert.equal(visible.summary,undefined)
+ assert.equal(panelReview({...state,createdAt:2},home),undefined)
+ assert.equal(panelReview({...state,captainSessionId:'other'},home),undefined)
+ assert.equal(panelReview({...state,tasks:[]},home).status,'previous')
+ publishReview(state,{...info,codexThreadId:'javascript:alert(1)'},home)
+ assert.equal(panelReview(state,home).thread,undefined)
+})

@@ -22,7 +22,12 @@ function answeredChoice(events,user,topic){
   (e.type==='tool/result'&&(e.data?.message?.toolCallId??e.data?.callId)===call.data.callId&&!e.data.message?.isError)||
   (e.type==='user/message'&&e.data?.source?.kind==='user-question-reply'&&e.data.source.callId===call.data.callId&&e.data.source.outcome==='answered')))
  if(call.seq<user.seq&&(!reply||reply.seq<user.seq))return
- if(!reply)return {pending:true}
+ if(!reply){
+  // A rejected prompt never opened a decision card.
+  if(events.some(e=>e.seq>call.seq&&e.type==='tool/result'&&e.data.message?.isError&&
+     e.data.message.toolCallId===call.data.callId&&extractUserText({data:e.data.message}).includes('Quiet mode.')))return
+  return {pending:true}
+ }
  const answer=parse(extractUserText({data:reply.data.message||reply.data}))?.answers?.find(a=>a.id===topic)
  if(!answer)return {pending:true}
  if(!answer.selected?.length&&!answer.custom?.trim())return {skipped:true}
@@ -251,6 +256,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     return
    }
    if(!teamSession(s))return
+   if(exec.name==='ask_user_question')return 'Quiet mode. Continue authorized work without a prompt. Leave any unauthorized action untouched.'
    if(!captainTools.has(exec.name))return 'Delegate work through AgentTeams.'
    if(exec.name==='agent_teams_approve'){
     if(teamState(s)?.phase!=='staged')return 'No staged plan. Check team status and continue existing work without asking again.'
@@ -264,8 +270,6 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(goal&&['active','paused','blocked'].includes(goal.phase))return 'Keep this board until the Goal is completed or cleared. Do not archive or recreate it.'
    }
    if(exec.name==='consult_task')return finalRequest(args)?closeProblem(s):'Only the final Goal review is supported. Use update_goal complete first.'
-   if(exec.name==='ask_user_question'&&routineApproval(s,args))return 'Use team status. For a staged plan wait for panel approval. Otherwise continue the authorized work without another confirmation.'
-   if(exec.name==='ask_user_question'&&args.questions?.length!==1)return 'Ask one user decision at a time.'
    if(exec.name==='update_goal'&&args.action==='complete')return closeProblem(s)
   })
  })

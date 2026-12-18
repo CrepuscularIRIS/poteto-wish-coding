@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {mkdirSync,lstatSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
+import {mkdirSync,lstatSync,readFileSync,readdirSync,realpathSync,writeFileSync} from 'node:fs'
 import {relative,isAbsolute,sep,join,dirname} from 'node:path'
 import {createHash} from 'node:crypto'
 
@@ -24,15 +24,26 @@ function projectFor(projects,cwd){
 export function matchingProject(projects,cwd){return projectFor(projects,cwd)?.id??null}
 
 // Let the bundled Codex app tools connect to the current user's Desktop.
-function desktopPipe(directory){
+export function desktopPipe(directory){
   const uid=process.getuid()
   const dir=directory||dirname(process.env.CODEX_APP_TOOLS_PIPE_PATH||('/tmp/codex-app-tools-'+uid+'/app.sock'))
   const st=lstatSync(dir)
   if(!st.isDirectory()||st.uid!==uid||(st.mode&0o077))throw Error('codex-desktop-unsafe-runtime-directory')
+  // Unclean exits leave socket files behind. Inspect kernel listeners without
+  // opening speculative connections or deleting another Desktop's files.
+  let listening
+  if(process.platform==='linux'){
+    try{
+      const rows=readFileSync('/proc/net/unix','utf8').split('\n')
+      const listener=/^\S+\s+\S+\s+\S+\s+00010000\s+0001\s+01\s+\d+\s+(.+)$/
+      listening=new Set(rows.map(row=>listener.exec(row)?.[1]).filter(Boolean))
+    }catch{ /* Restricted procfs. Fall back to the conservative socket count. */ }
+  }
   const sockets=readdirSync(dir).filter(n=>n.endsWith('.sock')).map(n=>join(dir,n)).filter(path=>{
-    const s=lstatSync(path)
-    return s.isSocket()&&s.uid===uid&&!(s.mode&0o077)
+    const s=lstatSync(path,{throwIfNoEntry:false})
+    return (!listening||listening.has(path))&&s?.isSocket()&&s.uid===uid&&!(s.mode&0o077)
   })
+  if(!sockets.length)throw Error('codex-desktop-not-running')
   if(sockets.includes(process.env.CODEX_APP_TOOLS_PIPE_PATH))return process.env.CODEX_APP_TOOLS_PIPE_PATH
   if(sockets.length!==1)throw Error('codex-desktop-single-running-instance-required')
   return sockets[0]
@@ -98,7 +109,7 @@ async function prepareReviewThread(run,root,title,signal){
 
 function desktopPrompt(run,subjects){
   const check=run.surface==='code'
-    ? '请从玩家或用户角度打开交付物，实际运行或查阅，核对原目标。'
+    ? '请从玩家或用户角度核对实际源码与原目标，亲自运行相关本地测试或最小复现，报告命令、通过数和未覆盖项。无法运行就写未验证。'
     : '请像新玩家或用户一样，用 Desktop '+(run.surface==='browser'?'内置浏览器':'原生 Computer Use 操作应用窗口')+'走完主流程，再试一次出错恢复。请在同一界面分别截下实际操作前后的画面，无法操作就写未验证。'
   return [
     'Review our process against my original goal, and if you see a way to make it better or more efficient, let me know.',
@@ -248,7 +259,11 @@ async function review(run,signal,subjects){
       const report=turn.items.findLast(i=>i.type==='agentMessage'&&i.phase!=='commentary')?.text
       if(turn.status!=='completed'||!report)throw Error('codex-desktop-review-'+turn.status)
       // The sidebar can only assign a visible task, after its first turn.
-      if(run.cfg.approvalMode==='approve-for-me')await desktop('move_thread_to_project',{...task,projectId})
+      if(run.cfg.approvalMode==='approve-for-me'){
+        // A sidebar failure after a completed turn must not lose the verdict.
+        try{await desktop('move_thread_to_project',{...task,projectId})}
+        catch{run.onEvent?.({kind:'tool',tool:'move_thread_to_project',target:task.threadId,ok:false})}
+      }
       const result=desktopVerdict(turn,run.surface,report)
       return {ok:true,...result,independentInspection:{codexThreadId:task.threadId,codexProjectId:projectId,
         role:'reviewer',depth:'full',turnId:turn.id,surface:run.surface,commands:result.commands,

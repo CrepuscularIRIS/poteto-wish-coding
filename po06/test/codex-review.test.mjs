@@ -4,7 +4,7 @@ import {createServer} from 'node:net'
 import {chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {matchingProject,desktopAcceptance,desktopVerdict} from '../lib/codex-review.js'
+import {desktopPipe,matchingProject,desktopAcceptance,desktopVerdict} from '../lib/codex-review.js'
 
 test('local Desktop grouping selects the closest actual ancestor, never a sibling',()=>{
  const root=mkdtempSync(join(tmpdir(),'projects-'))
@@ -64,6 +64,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   }
   if(p.tool==='wait_threads')value={wake:{reason:'turnCompleted',turnId:'one'}}
   if(p.tool==='move_thread_to_project'){
+   if(model==='sidebar-failure')return console.log(JSON.stringify({id,result:{isError:true}}))
    assert.equal(turns.length,1);assert.equal(args.projectId,'A');assert.equal(args.threadId,'visible')
    value={threadId:'visible'}
   }
@@ -74,7 +75,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   turns.push({id:'one',status:'completed',items:[
     {id:'cmd',type:'commandExecution',status:'completed',exitCode:0,command:'node main.js',aggregatedOutput:'ok'},
     {type:'agentMessage',text:model==='old'?'{"requests":[]}':'通过：从用户入口运行，实际结果与目标一致。'}]})
-  result={thread:{cwd:__dirname,model:model==='old'?model:'gpt-6.3-astra',reasoningEffort:'medium',turns}}
+  result={thread:{cwd:__dirname,model:['old','sidebar-failure'].includes(model)?model:'gpt-6.3-astra',reasoningEffort:'medium',turns}}
  }
  console.log(JSON.stringify({id,result}))
 })`,{mode:0o700})
@@ -97,6 +98,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   run.cfg.approvalMode='approve-for-me'
   assert.equal((await review()).reviewStatus,'no-findings')
   assert.equal(run.approvalsReviewer,'auto_review')
+  run.cfg.model='sidebar-failure'
+  const events=[];run.onEvent=e=>events.push(e)
+  assert.equal((await review()).reviewStatus,'no-findings')
+  assert.equal(events.at(-1).ok,false)
   run.cfg.model='blocked'
   await assert.rejects(review(),/approval-settings-mismatch/)
   run.cfg.model='other'
@@ -148,4 +153,31 @@ test('native UI acceptance binds different observed frames around a real success
  assert.equal(check(flow,'browser','没有正式结论').reviewStatus,'incomplete')
  assert.equal(check(flow,'browser','未验证：工具不可用').reviewStatus,'incomplete')
  assert.equal(check([],'code').reviewStatus,'incomplete')
+})
+
+test('Desktop accepts one live socket among stale entries without guessing between running apps',{skip:process.platform!=='linux'},async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'desktop-pipe-'))
+ const stale=join(dir,'abandoned.sock'),one=join(dir,'one.sock'),two=join(dir,'two.sock')
+ const first=createServer(),second=createServer()
+ const listen=async(server,path)=>{
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(path,resolve))
+  chmodSync(path,0o600)
+ }
+ try{
+  // A closed AF_UNIX listener leaves a stale path on abrupt exit. Rename a
+  // live socket before closing so Node cannot unlink the renamed file.
+  await listen(first,join(dir,'old.sock'))
+  const {renameSync}=await import('node:fs')
+  renameSync(join(dir,'old.sock'),stale)
+  await new Promise(resolve=>first.close(resolve))
+  assert.throws(()=>desktopPipe(dir),/not-running/)
+  await listen(first,one)
+  assert.equal(desktopPipe(dir),one)
+  await listen(second,two)
+  assert.throws(()=>desktopPipe(dir),/single-running-instance-required/)
+  chmodSync(two,0o666)
+  assert.equal(desktopPipe(dir),one)
+ }finally{
+  first.close();second.close();rmSync(dir,{recursive:true,force:true})
+ }
 })

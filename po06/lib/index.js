@@ -2477,6 +2477,19 @@ let syncAdvisorToolsRef=null
     // DSH tools.guard is synchronous. Only a real close attempt can arm the
     // next review. Never infer readiness from a TODO, handoff, or round end.
     const closing=new Map()
+    function blockAcceptance(exec,goal,status){
+      const goals=exec.agent.ctx?.get?.('goals')??scope.get?.('goals')
+      if(!goals?.block)return false
+      const message=status==='unavailable'?'Desktop acceptance unavailable. Check the connection and last tool result before resuming.':
+        status==='findings'?'Desktop acceptance found issues. See the saved review before resuming.':'Desktop acceptance lacks evidence. See the saved review before resuming.'
+      try{
+        goals.block(exec.agent,{id:goal.id,revision:goal.revision},{code:'desktop-acceptance-'+status,message})
+        return true
+      }catch(error){
+        scope.logger?.warn?.('Could not stop reviewed Goal: '+error.message)
+        return false
+      }
+    }
     function explicitRetry(request,path){
       if(!request)return false
       if(!/^(重试\s*Codex\s*验收|retry Codex acceptance)[。.!！]?$/i.test(extractUserText(request).trim()))return false
@@ -2628,6 +2641,12 @@ let syncAdvisorToolsRef=null
               const temp=receiptPath+'.'+randomUUID();writeFileSync(temp,JSON.stringify(receipt),{mode:0o600});renameSync(temp,receiptPath)
               if(codex)report.reviewEvidence={receiptPath,threadId:independentRun.codexThreadId,uiEvidence,
                 instruction:'One Desktop acceptance completed. Report what was observed. Resolve findings locally, never auto-resend.'}
+              // A text report alone does not disarm DSH's automatic Goal rounds.
+              // Stop only after the terminal receipt is durable, against its exact revision.
+              if(codex&&receipt.codexThreadId&&wish.enabled(session)&&receipt.wishRevision===wish.revision(session)&&
+                 ['findings','incomplete'].includes(receipt.reviewStatus)){
+                report.reviewEvidence.goalBlocked=blockAcceptance(exec,goal,receipt.reviewStatus)
+              }
               return id
             }:null,
             llm: { stream: options => streamSubagentReview(subagents, exec.agent, childId, options, independentRun, independentRuns) } }
@@ -2676,8 +2695,13 @@ let syncAdvisorToolsRef=null
         const review=await execute({advisorRoute:'review',scope:'general',question:'User acceptance',
           subjectPaths,acceptanceSurface:request.surface||'code'},exec)
         const passed=review.reviewStatus==='no-findings'&&review.ok&&review.reviewReceipt
+        // A disconnected Desktop has no receipt. Do not let the round driver
+        // repeatedly attempt a launch, or stop work that changed during launch.
+        const blocked=review.reviewEvidence?.goalBlocked||(!review.reviewReceipt&&!exec.signal?.aborted&&
+          wish.enabled(session)&&closeScope(session,request.goal,session.snapshotEvents())===request.permit&&
+          blockAcceptance(exec,request.goal,'unavailable'))
         const message=passed?'Desktop acceptance passed. Repeat update_goal complete once to record completion. Do not request another review.':
-          'Desktop acceptance not confirmed. '+String(review.reason||review.report?.summary||review.reviewStatus||'No receipt').slice(0,900)+'. Keep the board. Do not resend or claim acceptance.'
+          (blocked?'Goal blocked after Desktop acceptance. Report the result and stop. ':'Desktop acceptance not confirmed. ')+String(review.reason||review.report?.summary||review.reviewStatus||'No receipt').slice(0,900)+'. Keep the board. Do not resend or claim acceptance.'
         return {kind:'block',feedback:[{type:'text',text:message}]}
       })
     }
@@ -2791,7 +2815,7 @@ let syncAdvisorToolsRef=null
                   return 'Codex acceptance was already dispatched. No repeat. Report any unresolved or changed evidence and mark blocked if necessary. Do not claim acceptance.'
                 }
                 const message='For this complete Goal only, call consult_task once with advisorRoute="review", scope="general", question="User acceptance", subjectPaths (actual deliverable files), entryPoint (one local path or URL) and acceptanceSurface ('+(surface||'browser for a web product, desktop for a native app, code for noninteractive outputs')+'). No scripts or reports.'
-                if(wish.enabled(session))pendingClose.set(exec,{message,permit:closing.get(sid),surface})
+                if(wish.enabled(session))pendingClose.set(exec,{message,permit:closing.get(sid),surface,goal})
                 return message
               }
               if(!receipt || receipt.goalRevision!==goal.revision || (pluginConfig.codexReview&&!receipt.codexThreadId))

@@ -82,6 +82,8 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   const save=()=>writeFileSync(join(teamDir,'team.json'),JSON.stringify(state))
   save()
   await denied()
+  const stops=[]
+  exec.agent.ctx={get:name=>name==='goals'?{block:(agent,ref,reason)=>stops.push({agent,ref,reason})}:undefined}
   const request={...exec,signal:AbortSignal.timeout(8000),name:'update_goal',arguments:{action:'complete',goal_id:goal.id,revision:1}}
   const allow=async()=>({kind:'allow'}),accept=async()=>({kind:'accept'})
   const pre=middleware['tools/pre-execute'],post=middleware['tools/post-execute']
@@ -103,7 +105,12 @@ test('only a matching PTC complete attempt permits one Desktop review in this tu
   assert.equal((await post({...request},resultError,accept)).kind,'accept')
   const auto=await post(request,resultError,accept)
   assert.match(auto.feedback[0].text,/codex-review-absolute-binary-required/)
+  assert.equal(stops.at(0).agent,exec.agent)
+  assert.equal(stops.at(0).reason.code,'desktop-acceptance-unavailable')
+  assert.deepEqual(stops.at(0).ref,{id:goal.id,revision:goal.revision})
   assert.equal((await post(request,resultError,accept)).kind,'accept')
+  assert.equal(stops.length,1)
+  delete exec.agent.ctx
   await denied()
   assert.match(close(),/consult_task/)
   add('turn/end');await denied()

@@ -71,20 +71,40 @@ patch('mailbox','message.sourceTaskStatus === task.status)',"message.sourceTaskS
 
 // Show external acceptance next to the native task counts, including cold sessions.
 patch('snapshot',"import { readdir } from 'node:fs/promises';",
- "import { readdir } from 'node:fs/promises';\nimport {panelReview} from './wish-teams.js';")
+ "import { readdir } from 'node:fs/promises';\nimport {panelReview,panelMethods} from './wish-teams.js';")
 patch('snapshot','teamId: state.id,','teamId: state.id, wishReview: panelReview(state),')
+patch('snapshot','id: member.id,\n            name: member.name,','id: member.id, wishMethods: panelMethods(state,member),\n            name: member.name,')
 function WishReviewStrip(team){
+ if(!/^wish-[a-f0-9]{24}$/.test(team.teamId))return null
  const h=react_jsx_runtime.jsx
  const review=team.wishReview
  const labels={running:'验收中',findings:'需修复',incomplete:'证据不足',unavailable:'验收中断',previous:'上次验收 · 任务已更新','no-findings':'验收通过'}
- const mode=team.phase==='staged'?'队长 · 等待计划审批':team.halted?'队长 · 团队已停止':'队长 · 自主推进'
+ const members=team.members.filter(m=>m.id&&m.status!=='removed')
+ if(!review&&!members.length)return null
+ const rows=members.map(m=>{
+  const r=m.wishMethods
+  const stale=team.tasks?.find(t=>t.id===r?.task)?.verdictStale
+  const gap=stale?'复核已过期':r?.unresolved?r.unresolved+' 项检查未通过':r?.state==='pending'?'待重新检查':
+   r?.status==='failed'||r?.verdict&&r.verdict!=='pass'?'任务未通过':''
+  const evidence=[r?.edits&&'文件写入 '+r.edits+' 次',r?.checks?'检查 '+r.passed+'/'+r.checks+' 次通过':'暂无检查记录',
+   r?.state==='ready'&&!r.unresolved&&r.passed<r.checks&&'复测通过'].filter(Boolean).join(' · ')
+  const methods=r?.labels?.length?'已注入 · '+r.labels.join('、'):'暂无方法注入记录'
+  return {key:m.id,gap,content:[
+   h('strong',{children:[m.name,r?.task].filter(Boolean).join(' · ')},'name'),
+   h('div',{style:{opacity:.84},children:methods},'methods'),
+   h('div',{style:{fontWeight:gap?600:400,opacity:gap?1:.84},children:[evidence,gap].filter(Boolean).join(' · ')},'checks')]}
+ })
+ const gaps=rows.filter(r=>r.gap).length
  const tone=review?.status==='no-findings'?'#3bb77a':['findings','unavailable','incomplete'].includes(review?.status)?'#e3a241':'#699cf2'
  const detail=[review?.model,review?.effort,review?.surface==='code'?'代码验收':review?.surface,
    review?.commands!=null?review.commands+' 条成功命令':''].filter(Boolean).join(' · ')
  return h('div',{'data-wish-review':review?.status||'none',style:{display:'flex',alignItems:'center',gap:'6px 12px',flexWrap:'wrap',
   padding:'8px 10px',borderRadius:8,background:'rgba(115,145,190,.09)',fontSize:12,lineHeight:1.5},
-  children:[h('strong',{children:mode},'mode'),
-   h('span',{style:{color:tone,fontWeight:600},children:'Codex Desktop · '+(labels[review?.status]||'暂无验收记录')},'verdict'),
+  children:[rows.length>0&&h('details',{'data-poteto-methods':'',style:{width:'100%',overflowWrap:'anywhere'},
+    children:[h('summary',{style:{cursor:'pointer',fontWeight:600},children:'Poteto · 方法与核验 · '+rows.length+' 人'+(gaps?' · '+gaps+' 人待处理':'')},'title'),
+     h('div',{style:{opacity:.7,marginTop:6},children:'显示每人的当前或最近任务。注入只表示规则送达。统计直接编辑和隔离检查，含重试。'},'hint'),
+     ...rows.map(r=>h('div',{style:{borderTop:'1px solid rgba(130,145,165,.24)',marginTop:6,paddingTop:6},children:r.content},r.key))]},'methods'),
+   review&&h('span',{style:{color:tone,fontWeight:600},children:'Codex Desktop · '+labels[review.status]},'verdict'),
    detail&&h('span',{style:{opacity:.8},children:detail},'model'),
    review?.thread&&h('a',{href:'codex://threads/'+review.thread,target:'_blank',rel:'noopener noreferrer',
     title:review.thread,style:{marginLeft:'auto',color:'#699cf2',textDecoration:'underline'},children:'打开验收会话 ↗'},'thread')]})

@@ -436,6 +436,30 @@ export const teamRevision=s=>hash(teamState(s)?.tasks||[])
 
 // Display cache only. Never read this to authorize work or to close a Goal.
 // A recreated board can share the old team id, so bind the creation time too.
+// Side data is display-only. Never use panel records to authorize delivery.
+function methodPath(team,member,task,home){
+ const key=hash([team.captainSessionId,team.id,team.createdAt,member.id,member.name,task.id,task.attemptId])
+ return join(home,'autopilot-reviews','methods',key+'.json')
+}
+export function publishMethods(team,member,task,data,home){
+ if(!home||!team?.createdAt||!task?.attemptId||!member?.id)return
+ const file=methodPath(team,member,task,home)
+ mkdirSync(dirname(file),{recursive:true,mode:0o700})
+ const temp=file+'.'+process.pid+'.tmp'
+ writeFileSync(temp,JSON.stringify(data),{mode:0o600})
+ renameSync(temp,file)
+}
+export function panelMethods(team,member,home=process.env.DSH_HOME||join(process.env.USERPROFILE||process.env.HOME||homedir(),'.dsh')){
+ if(!member.id||!/^wish-[a-f0-9]{24}$/.test(team.id))return
+ const tasks=team.tasks.filter(t=>t.assignee===member.name)
+ const t=tasks.find(t=>['claimed','in_progress'].includes(t.status))||
+  tasks.filter(t=>t.attemptId).sort((a,b)=>b.updatedAt-a.updatedAt)[0]
+ if(!t?.attemptId)return
+ try{
+  const {labels,state,unresolved,checks,passed,edits}=JSON.parse(readFileSync(methodPath(team,member,t,home),'utf8'))
+  return {task:t.id,labels,state,unresolved,checks,passed,edits,status:t.status,verdict:t.verdict}
+ }catch{return undefined}
+}
 function panelPath(team,home){
  return join(home,'autopilot-reviews','teams',hash([team.captainSessionId,team.id,team.createdAt])+'.json')
 }

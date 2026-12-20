@@ -65,13 +65,19 @@ export function taskFocus(role,task={}){
  const explicit=[...text.matchAll(/\[([a-z]+)\]/g)].map(x=>x[1]).filter(x=>valid.has(x))
  return [...new Set(explicit.length?explicit:[...valid].filter(f=>cues[f]?.test(text)))].slice(0,2)
 }
+const buildRule='Keep changes small. Avoid comments that repeat the code. Preserve licenses and explain non-obvious constraints. For bugs, reproduce first and keep a regression test. Run wish_test after the last edit.'
+export function methodLabels(text){
+ return [...(text.includes(buildRule)?['最小改动与回归测试']:[]),
+  ...Object.values(methods).filter(m=>text.includes('“'+m.quote+'”')).map(m=>m.label),
+  ...entries.filter(([,r])=>text.includes(r.prompt)).map(([,r])=>r.title)]
+}
 export function rolePrompt(role,focus=[]){
  if(!Object.hasOwn(instructions,role))return 'Unrecognized member. Stop work.'
  const selected=new Set([focus].flat())
  const specific={planner:['8','11','15','19'],investigate:['17','18','19'],recover:['19','20'],verify:['17','18'],visual:['14'],rescue:['14','15','19']}
  const rules=Object.entries(methods).filter(([id,m])=>specific[role]?.includes(id)||
    m.role===(forRole(role))&&(!m.focus||selected.has(m.focus)))
- return [instructions[role],...rules.map(([,m])=>m.when+' “'+m.quote+'” '+m.steps)].join('\n')
+ return [instructions[role],forRole(role)==='build'&&buildRule,...rules.map(([,m])=>m.when+' “'+m.quote+'” '+m.steps)].filter(Boolean).join('\n')
 }
 export function teamPrompt(s){
  const m=teamMember(s)

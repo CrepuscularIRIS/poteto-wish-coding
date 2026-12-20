@@ -285,15 +285,10 @@ test('HTTP 500 interpret success is treated as failure and cannot release throug
   untouched(ui, bar)
 })
 
-test('default client has timeline only and never mounts Options or intercepts drafts',async t=>{
+test('default client does not mount the legacy composer or poll the retired timeline',async t=>{
  const ui=loadHoldClient({legacyComposer:false});t.after(()=>ui.close())
- const bar=ui.mount('live',original)
+ assert.equal(ui.hasComposer,false)
+ ui.advance(10000)
  await ui.flush()
- assert.equal(attr(bar,'bar'),null)
- assert.equal(bar.find(n=>n.props?.['data-po06-actions']!=null),null)
- assert.notEqual(bar.enter().defaultPrevented,true)
- assert.notEqual(bar.clickSend().defaultPrevented,true)
- await ui.flush()
- assert.deepEqual(ui.requests.map(r=>r.path),['/collaboration-runs'])
- untouched(ui,bar)
+ assert.deepEqual(ui.requests,[])
 })

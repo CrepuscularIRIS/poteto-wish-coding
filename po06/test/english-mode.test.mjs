@@ -70,12 +70,12 @@ test('English toggle is independent and adds no response-language forcing',()=>{
  for(const prompt of [EN_INTERPRETER,EN_CAPABILITY,EN_SELECT,EN_FEEDBACK])assert.ok(!/[\u3400-\u9fff]/.test(prompt))
  assert.ok(!/always (reply|respond).*English/i.test(EN_INTERPRETER))
 })
-test('Chinese UI offers English toggle and selects translated outgoing task only when enabled',()=>{
+test('Legacy Chinese UI offers English toggle and selects translated outgoing task only when enabled',()=>{
  const registrations=[],slots=[];const win={__ModuleLoader__:{load:r=>registrations.push(r)}}
  const react={createElement:(type,props,...children)=>({type,props:props||{},children}),Fragment:'F',useState:v=>[typeof v==='function'?v():v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},useMemo:f=>f(),useCallback:f=>f}
  const require=name=>name==='react'?react:{}
  new Function('window','require',readFileSync(new URL('../lib/client.js',import.meta.url),'utf8'))(win,require)
- const client=registrations[0].factory(require),dispose=client.apply({slots:{register:(o,c)=>{slots.push({o,c});return()=>{}},inject:(_s,cb)=>cb()},locale:'zh'})
+ const client=registrations[0].factory(require),dispose=client.apply({slots:{register:(o,c)=>{slots.push({o,c});return()=>{}},inject:(_s,cb)=>cb()},locale:'zh'},{legacyComposer:true})
  const saved=[],tree=client.__debug.EnglishControls({settings:{englishMode:false},save:p=>saved.push(p),ready:true})
  const slot=nodes(tree).find(n=>n.props&&n.props.name==='english-mode')
  assert.ok(slot,'英文模式必须是与权限同款的两档控件')

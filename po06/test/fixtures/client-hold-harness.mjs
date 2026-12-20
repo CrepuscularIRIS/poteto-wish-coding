@@ -187,7 +187,7 @@ export function loadHoldClient({ permission = 'auto', englishMode = false, sessi
     assert.ok(req?.respond, 'Expected a deferred status request')
     req.respond({ ...statusData(req.sessionId), ...result })
   }
-  return { mod, win, requests, submissions, order, mount, flush, pending, completeInterpret, completePacket, completeRollback, completeStatus,
+  return { hasComposer:!!ControlBar, mod, win, requests, submissions, order, mount, flush, pending, completeInterpret, completePacket, completeRollback, completeStatus,
     setPipelineRevision(value) { revision = value },
     hold: sid => mod.__debug.holdBridgeRead(sid),
     advance(ms) { for (const [id, task] of [...timers]) if (task.ms <= ms) { if (!task.repeat) timers.delete(id); task.fn() } },

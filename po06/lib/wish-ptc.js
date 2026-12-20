@@ -6,8 +6,8 @@ import {armTestScope,checkedPath,projectRoot,testCommand,workspaceCommand,testOu
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
-import {writer,workspaceRole,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
-import {teamPrompt,rolePrompt} from './poteto.js'
+import {writer,workspaceRole,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem,publishMethods} from './wish-teams.js'
+import {teamPrompt,rolePrompt,methodLabels} from './poteto.js'
 export {rolePrompt}
 export const isWish=teamSession
 const retired=s=>String(s?.id||'').startsWith('session-wptc-')
@@ -200,7 +200,48 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    if(teamSession(s))remember?.(String(s.id),s.snapshotEvents().findLast(e=>e.type==='agent-preset/selected')?.data.agentPreset||s.header.agentPreset)
    configure(agent)
   })
+  const displayed=new WeakMap()
+  function display(s,section){
+   try{
+    const m=teamMember(s)
+    if(!m)return
+    const team=teamState(s,m)
+    const member=team?.members.find(w=>w.name===m.name&&w.id===s.id)
+    const task=team?.tasks.find(t=>t.assignee===m.name&&['claimed','in_progress'].includes(t.status))
+    if(!member||!task?.attemptId)return
+    const prior=displayed.get(s)
+    const same=prior?.attempt===task.attemptId
+    const text=section??(same?null:context(s.snapshotEvents().findLast(context)))
+    const labels=text?methodLabels(text):same?prior.labels:[]
+    const record=proof.get(s)
+    const current=record?.attempt===task.attemptId?record:null
+    const data={labels,state:current?.state,unresolved:current?.unresolved.size||0,
+     checks:current?.checks||0,passed:current?.passed||0,edits:current?.edits||0}
+    const signature=JSON.stringify(data)
+    if(same&&signature===prior.signature)return
+    publishMethods(team,member,task,data,home)
+    displayed.set(s,{attempt:task.attemptId,signature,labels})
+   }catch{/* A read-only or unavailable panel must never affect the worker. */}
+  }
+  function context(e){
+   if(e?.type==='user/message'&&e.data?.source?.kind==='runtime-context')
+    return e.data.source.sections?.find(x=>x.name==='wish-teams-poteto')?.text
+  }
   scope.on('session/event',(s,event)=>{
+   if(s.header?.parentSession){
+    const section=context(event)
+    if(section)display(s,section)
+    const result=event.type==='tool/result'&&event.data?.message
+    const id=result&&(result.source?.callId??result.toolCallId??event.data.callId)
+    if(id&&!result.isError&&teamMember(s)){
+     const name=s.snapshotEvents?.().findLast(e=>e.type==='tool/call'&&e.data?.callId===id)?.data.name
+     if(name==='agent_teams_claim_task'||name==='agent_teams_update_task')display(s)
+     if((name==='write'||name==='edit')&&writer(teamMember(s)?.role)){
+      const task=activeTask(s)
+      if(task?.attemptId)pendingProof(s,task,true)
+     }
+    }
+   }
    if(event.type!=='agent-preset/selected')return
    const agent=agents.get(s.id)
    if(agent)queueMicrotask(()=>configure(agent))
@@ -224,11 +265,13 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      try{return JSON.parse(JSON.stringify(await execute(s,args,exec)))}catch(e){return {error:e.message}}
     }},{when})
   }
-  function pendingProof(s,task){
+  function pendingProof(s,task,edited=false){
    const prior=proof.get(s)
-   const record=prior?.attempt===task.attemptId?prior:{attempt:task.attemptId,unresolved:new Map(),timeouts:new Set()}
+   const record=prior?.attempt===task.attemptId?{...prior}:{attempt:task.attemptId,unresolved:new Map(),timeouts:new Set()}
+   if(edited)record.edits=(record.edits||0)+1
    record.state='pending';record.observed=false
    proof.set(s,record)
+   display(s)
    return record
   }
   register('wish_exec','工作区执行','Workspace Write. Run a command from /project with network, private temporary HOME and writes only under your assigned directory. Use relative paths. No host install. Does not count as verification.',
@@ -274,19 +317,23 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      if(previous)await previous
      if(stale())return {state:'cancelled'}
      const result=await executeBounded(s,task,exec,id=>testCommand(root,args.command,id),'Isolated team check')
-     if(result.state==='cancelled')return result
+     if(result.state==='cancelled'||proof.get(s)!==record)return {state:'cancelled'}
+     record.checks=(record.checks||0)+1
      Object.assign(record,{state:result.state,observed:result.observed})
      if(result.timedOut){
       record.timeouts.add(check)
       result.recovery='Exit 124. Do not repeat the same over-budget command. Preserve findings and the timeout in one report. Send it to the captain for a narrower check. Do not mark the timed-out check passed.'
      }else record.timeouts.delete(check)
-     if(result.state==='ready')record.unresolved.delete(check)
-     else{
+     if(result.state==='ready'){
+      record.passed=(record.passed||0)+1
+      record.unresolved.delete(check)
+     }else{
       const count=(record.unresolved.get(check)||0)+1
       record.unresolved.set(check,count)
       if(!result.timedOut&&count===2&&writer(teamMember(s).role))
        result.recovery='Stop repeating the fix. Use agent_teams_send_message to captain with this check, expected vs actual and the failed premise. Ask for independent diagnosis. If a verified blocker survives it, suggest one bounded M4 handoff with evidence.'
      }
+     display(s)
      return result
     }finally{
      flights.delete(s.id)

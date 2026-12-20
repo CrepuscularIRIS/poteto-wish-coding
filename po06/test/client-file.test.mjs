@@ -391,7 +391,7 @@ t('未出处条目在界面上必须被标出来（不许悄悄混进"你说过"
 function makeWindow() {
   return { __ModuleLoader__: { load: (reg) => { if (!Array.isArray(this_patched)) { /* noop */ } } } }
 }
-function loadClientModule(sharedWindow, reactOverride, ctxExtras, ctxOverride) {
+function loadClientModule(sharedWindow, reactOverride, ctxExtras, ctxOverride, options={legacyComposer:true}) {
   const calls = []
   const win = sharedWindow || {}
   win.__regs = win.__regs || []
@@ -413,7 +413,7 @@ function loadClientModule(sharedWindow, reactOverride, ctxExtras, ctxOverride) {
     },
     ...(ctxExtras || {}),
   }
-  const dispose = mod.apply(ctx)
+  const dispose = mod.apply(ctx,options)
   return { calls, dispose, ctx, mod, fakeWindow: win }
 }
 
@@ -480,14 +480,16 @@ t('崩溃回归③：有 locale 服务时按它定语言，并订阅切换', () 
   eq(mod.__debug.locale(), 'en', 'DSH 语言为 en ⇒ 界面语言 en')
 })
 
-t('模型菜单只为两种 Wish 预设显示固定开启的团队',()=>{
-  const {calls,dispose}=loadClientModule(undefined,{createElement:(type,props,...children)=>({type,props,children})})
+t('默认只保留当前工具与冲突警告，不注册重复的 Wish 入口',()=>{
+  const {calls,dispose}=loadClientModule(undefined,{createElement:(type,props,...children)=>({type,props,children})},null,null,{})
+  eq(calls.filter(c=>c.def).map(c=>c.def.key||c.def.name),
+    ['conversation.input.model.options','posix','bash','consult_task','wish_asset','wish_exec','wish_test'],'only active tools')
   const row=calls.find(c=>c.def?.name==='conversation.input.model.options').Comp
-  const render=agentPreset=>row({sessionId:'a',useProjection:()=>({enabled:false}),
+  const render=(agentPreset,enabled=false)=>row({sessionId:'a',useProjection:()=>({enabled}),
     useSessions:f=>f({byId:{a:{projectionValues:{agentPreset}}}})})
   for(const id of ['wish-ptc','wish-teams']){
-    const label=render(id).children.at(-1).props
-    eq([label.role,label['aria-checked'],label['aria-disabled']],['switch',true,true],id)
+    eq(render(id).props.hidden,true,'no locked switch')
+    ok(/conflict|冲突/.test(JSON.stringify(render(id,true))),'real conflicts visible')
   }
   for(const id of ['ptc','standard',undefined])eq(render(id),null,'其他模式保留原生团队选项')
   dispose()

@@ -4787,10 +4787,10 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       const partial=typeof props.useToolCallArgumentsPartial==='function'?props.useToolCallArgumentsPartial():''
       const args=advisorArgsOf(props,partial)||{}
       const result=props.phase==='result'?advisorValueOf(props.block):null
-      const label={wish_dispatch:L('分配任务','Assign work'),wish_tasks:L('任务进展','Progress'),wish_asset:L('模型资产','Model asset'),wish_research:L('查证','Research'),wish_issue:L('调查与纠偏','Investigate or correct'),wish_test:L('隔离测试','Isolated test')}[action]
+      const label={wish_exec:L('工作区执行','Workspace command'),wish_dispatch:L('分配任务','Assign work'),wish_tasks:L('任务进展','Progress'),wish_asset:L('模型资产','Model asset'),wish_research:L('查证','Research'),wish_issue:L('调查与纠偏','Investigate or correct'),wish_test:L('隔离测试','Isolated test')}[action]
       const rows=result?.tickets||[result||{}]
       const inputs=args.items||[args]
-      const failed=result?.error||props.block?.isError||rows.some(r=>r.error)
+      const failed=result?.error||props.block?.isError||rows.some(r=>r.error||r.state==="failed")
       const title=action==='wish_tasks'?null:args.question||args.task||args.name||args.reason||inputs[0]?.task
       const summaryState=state=>action==='wish_dispatch'&&state==='running'?L('已派出','Assigned'):taskLabel(state)
       const brief=failed?L('未成功','Failed'):rows.length>1?String(rows.length)+L(' 项',' tasks'):rows[0]?.state?summaryState(rows[0].state):''
@@ -5950,9 +5950,10 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       // ① 控件栏（P10 换的挂载点：从 conversation.input.dock 搬到 conversation.input.left；
       //    旧的小胶囊**不再挂载**——"胶囊 + 一排控件"同时出现只会更乱）
       // Use the host's actual extensible right Sidebar rather than posing as a subagent.
+      const legacy=options?.legacyComposer===true
       let sidebarInject=false
       try{sidebarInject=typeof ctx.inject==='function'}catch{}
-      if(sidebarInject)try{
+      if(legacy&&sidebarInject)try{
         const dispose=ctx.inject(['sidebarRightTabs'],scope=>{
           if(!isLive())return
           const id=NS+'-collaboration'
@@ -5967,7 +5968,7 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
       }catch(e){console.warn('[po06] advisor sidebar unavailable',e)}
       // Native conversation view, next to Chat / Trajectory / Fleet.
       // Use a separate list entry; do not replace built-in views or report fake subagents.
-      try{
+      if(legacy)try{
         const registerView=()=>ctx.slots.register({name:'conversation.view',id:NS+'-collaboration-view',order:11,label:()=>L('愿望进展','Wish progress')},CollaborationPanel)
         own(typeof ctx.slots.inject==='function'?ctx.slots.inject('conversation.view',registerView):registerView())
       }catch(e){console.warn('[po06] collaboration view unavailable',e)}
@@ -5977,20 +5978,17 @@ const useStatus = (sessionId) => usePoll(React.useCallback(
         const preset=useSessions(s=>s.byId[sessionId]?.projectionValues?.agentPreset)
         const native=useProjection('agentTeam')
         if(!['wish-teams','wish-ptc'].includes(preset))return null
-        return h('div',{'data-po06':'wish-team-selection',style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,padding:'8px 10px',fontSize:13}},
+        return h('div',{'data-po06':'wish-team-selection',hidden:!native?.enabled},
           h('style',null,'[data-slot="conversation.input.model.options"]:has(>[data-po06="wish-team-selection"])>div:has(>span>button[class$="_infoButton"]):has(>button[role="switch"][class$="_toggle"]){display:none}'),
-          h('span',null,'Wish · AgentTeams'),
-          h('span',{role:'switch','aria-label':'Wish AgentTeams','aria-checked':true,'aria-disabled':true,style:{color:T(native?.enabled?'warn':'acc')}},
-            native?.enabled?L('任务板冲突','Board conflict'):L('已开启 · 锁定','On · Locked')))
+          native?.enabled&&h('span',{role:'status',style:{color:T('warn')}},L('任务板冲突','Board conflict')))
       }
       mount('conversation.input.model.options', NS+'-team', 10, TeamSelection)
-      // Keep the timeline without mounting the legacy Options UI or draft interceptors.
-      mount('conversation.input.left', 'prompt-optimizer', 20, options?.legacyComposer === true ? ControlBar : AdvisorTimeline)
-      mount('shell.overlay', NS + '-panel', 40, () => null)   // 面板本体在控件栏里渲染；这一条保证浮层槽可用
-      mount('settings.plugins.tab', NS, 40, SettingsTab)
-      // ⑤ 「本次注入」卡片：挂宿主的 **commandview** 子槽（按命令名分发，/vmake 同款机制）。
-      //    行锚是宿主已知的 command/run + command/done 事件（插件写安全），正文来自插件内存。
-      mountKeyed('conversation.chat.commandview', INJECTION_COMMAND, InjectionCommandCard)
+      if(legacy){
+        mount('conversation.input.left', 'prompt-optimizer', 20, ControlBar)
+        mount('shell.overlay', NS + '-panel', 40, () => null)
+        mount('settings.plugins.tab', NS, 40, SettingsTab)
+        mountKeyed('conversation.chat.commandview', INJECTION_COMMAND, InjectionCommandCard)
+      }
       // 独立 list 项：不覆盖宿主文件卡片，也不接管 assistant 文本或停止边界。
       // 2026-10-18 用户指定：回复尾部不再挂复核旁注卡。
       void AdvisorDeliveryTail
@@ -6154,7 +6152,7 @@ const react = require("react")
       mountKeyed('tool.call.toolview', 'posix', PosixToolRow)
       mountKeyed('tool.call.toolview', 'bash', BashToolRow)
       mountKeyed('tool.call.toolview', 'consult_task', AdvisorToolRow)
-      for(const action of ['wish_dispatch','wish_tasks','wish_research','wish_asset','wish_issue','wish_test']){
+      for(const action of legacy?['wish_dispatch','wish_tasks','wish_research','wish_asset','wish_issue','wish_test']:['wish_asset','wish_exec','wish_test']){
         mountKeyed('tool.call.toolview',action,props=>WishToolRow({...props,action}))
       }
 

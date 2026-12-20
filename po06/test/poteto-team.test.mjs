@@ -307,14 +307,15 @@ test('Workspace Write commands belong to active writers and never count as verif
  mkdirSync(dir,{recursive:true})
  const member={name:'develop',id:'dev',writeRoot:'download',model:'deepseek-v4.1-flash',provider:'litellm'}
  const task={id:'t1',assignee:'develop',attemptId:'one',status:'in_progress',inScope:['download/']}
- const save=()=>writeFileSync(join(dir,'team.json'),JSON.stringify({id,captainSessionId:'lead',members:[member],tasks:[task]}))
+ const team={id,captainSessionId:'lead',createdAt:1,members:[member],tasks:[task]}
+ const save=()=>writeFileSync(join(dir,'team.json'),JSON.stringify(team))
  save()
  const events=[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':develop'}}]
  const session={id:'dev',header:{cwd,parentSession:'lead'},snapshotEvents:()=>events,append(type,data){events.push({type,data})}}
- let mode='danger-full-access',created,guard,tool
+ let mode='danger-full-access',created,guard,tool,check,listen
  const agent={session,ctx:{get:key=>key==='sandboxPolicy'?{resolve:()=>({mode})}:undefined},model:{current:()=>({})}}
- const scope={agents:new Map(),on(name,fn){if(name==='agent/created')created=fn},systemPrompt:{context(){}},
-  tools:{register(d){if(d.name==='wish_exec')tool=d},guard(fn){guard=fn}}}
+ const scope={agents:new Map(),on(name,fn){if(name==='agent/created')created=fn;if(name==='session/event')listen=fn},systemPrompt:{context(){}},
+  tools:{register(d){if(d.name==='wish_exec')tool=d;if(d.name==='wish_test')check=d},guard(fn){guard=fn}}}
  installWishTeams({inject(deps,cb){if(deps.includes('tools'))cb(scope)}},{home:cwd})
  created({agent})
  assert.equal(events.at(-1).data.mode,'workspace-write')
@@ -335,7 +336,56 @@ test('Workspace Write commands belong to active writers and never count as verif
  }
  assert.equal((await run()).state,'ready')
  assert.match(guard({agent,name:'agent_teams_update_task',arguments:{task_id:'t1',attempt_id:'one',status:'completed',output:'done'}}),/wish_test/)
- const {commandRoot}=await import('../lib/wish-teams.js')
+ const {commandRoot,panelMethods}=await import('../lib/wish-teams.js')
+ const emit=(type,data)=>{events.push({type,data});listen(session,events.at(-1))}
+ const text=rolePrompt('develop',['performance'])+' PRIVATE'
+ assert.match(text,/regression test/)
+ const context=kind=>emit('user/message',{source:{kind,sections:[{name:'wish-teams-poteto',text}]}})
+ const panel=()=>panelMethods(team,member,cwd)
+ context('user')
+ assert.ok(!panel()?.labels?.length)
+ context('runtime-context')
+ assert.ok(panel().labels.includes('性能'))
+ assert.equal(panel().state,'pending')
+ const finish=()=>guard({agent,name:'agent_teams_update_task',arguments:{task_id:'t1',attempt_id:'one',status:'completed',output:'done'}})
+ const verify=()=>check.execute({command:'test -s PRIVATE'},{agent})
+ await verify()
+ assert.equal(finish(),undefined)
+ assert.equal(panel().state,'ready')
+ const write=(name,isError)=>{
+  emit('tool/call',{name,callId:name})
+  emit('tool/result',{message:{isError,source:{kind:'tool',callId:name}}})
+ }
+ write('edit',true)
+ assert.equal(finish(),undefined)
+ write('write',false)
+ assert.match(finish(),/wish_test/)
+ assert.equal(panel().state,'pending')
+ assert.equal(panel().edits,1)
+ const good=scope.tools.execute
+ scope.tools.execute=async({calls:[c]})=>({results:[{result:{content:[{text:c.id+':1'}]}}]})
+ await verify()
+ assert.equal(panel().unresolved,1)
+ assert.match(finish(),/failing wish_test/)
+ scope.tools.execute=good
+ await verify()
+ assert.equal(panel().unresolved,0)
+ assert.equal(panel().passed,2)
+ assert.equal(panel().checks,3)
+ assert.equal(finish(),undefined)
+ assert.doesNotMatch(JSON.stringify(panel()),/PRIVATE/)
+ assert.equal(panelMethods(team,{...member,id:'other'},cwd),undefined)
+ const pause=Promise.withResolvers()
+ scope.tools.execute=async batch=>{await pause.promise;return good(batch)}
+ const old=verify()
+ write('edit',false)
+ pause.resolve()
+ assert.equal((await old).state,'cancelled')
+ assert.match(finish(),/wish_test/)
+ assert.equal(panel().state,'pending')
+ task.attemptId='new'
+ assert.equal(panel(),undefined)
+ task.attemptId='one'
  assert.throws(()=>commandRoot(session,'old'),/assignment/)
  task.inScope=['download/narrow/'];save()
  assert.equal(commandRoot(session,'one'),'download/narrow')

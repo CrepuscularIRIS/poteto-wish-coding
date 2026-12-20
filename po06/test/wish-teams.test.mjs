@@ -166,6 +166,10 @@ test('resume reuses the existing board, repairs need full coverage and independe
  writeFileSync(join(cwd,'.env'),'secret')
  save({changedPaths:['.env','../other.js','missing.js']})
  assert.deepEqual(teamDeliverables(s),['deliver.js'])
+ writeFileSync(join(cwd,'extra.js'),'ok')
+ changes.push({type:'tool/ptc-dispatch-start',data:{name:'consult_task',arguments:{entry:'verify',subjectPaths:['extra.js','.env']}}})
+ assert.deepEqual(teamDeliverables(s),['extra.js','deliver.js'])
+ changes.pop()
  assert.equal(finalRequest({entry:'verify',scope:'general',taskType:'general'}).advisorRoute,'review')
  assert.equal(finalRequest({entry:'verify',taskId:'t1'}),undefined)
  for(const [r,p] of [[{sourceFindingIds:['A']}],[{updatedAt:0}],[{},{commandsRun:[]}],[{},{assignee:'build'}],[{},{dependencies:[]}],[{},{updatedAt:1}],[{},{acceptanceResults:[{status:'failed'}]}]]){

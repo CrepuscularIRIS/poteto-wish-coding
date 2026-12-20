@@ -34,6 +34,7 @@ function answeredChoice(events,user,topic){
  if(!answer.selected?.length&&!answer.custom?.trim())return {skipped:true}
  return {seq:reply.seq,origin:events.findLast(e=>e.seq<call.seq&&isRealUserInput(e)),choice:[...(answer.selected||[]),answer.custom].filter(Boolean).join(', ')}
 }
+const isCall=e=>e.type==='tool/call'||e.type==='tool/ptc-dispatch-start'
 function parse(value){
  try{return typeof value==='string'?JSON.parse(value):value}catch{return null}
 }
@@ -88,7 +89,7 @@ export function teamDeliverables(s){
  if(goal&&paths.size===0){
   const start=events.findLastIndex(e=>e.type==='goal/change'&&
    (e.data.goal?.id!==goal.id||e.data.goal?.objective!==goal.objective||e.data.operation==='create'))
-  const call=events.slice(start+1).findLast(e=>e.type==='tool/call'&&e.data.name==='consult_task')
+  const call=events.slice(start+1).findLast(e=>isCall(e)&&e.data.name==='consult_task')
   const args=parse(call?.data.arguments)
   if(args&&finalRequest(args)&&Array.isArray(args.subjectPaths))for(const path of args.subjectPaths.slice(0,8))add(path)
  }
@@ -130,17 +131,33 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
  ctx.inject(['agentPresets'],scope=>{
   if(!scope.agentPresets?.register)return
   const preset=JSON.parse(readFileSync(new URL('./wish-ptc-preset.json',import.meta.url),'utf8'))
+  // Stock Minimal suppresses role context and lacks the one-shot bash used by
+  // wish_exec/wish_test. Keep its short persona and compaction, not its PTY.
+  const worker={id:'wish-worker-minimal',name:'Wish worker (internal)',plugins:[
+   {id:'persona',name:'@deepseek-ai/dsh-persona',config:{prefix:'You are a software engineer. Follow the assigned task and report evidence.'}},
+   {id:'tool-bash',name:'@deepseek-ai/dsh-tool-bash'},
+   {id:'tool-fs',name:'@deepseek-ai/dsh-tool-fs',config:{applyPatch:false}},
+   {id:'tool-fs-search',name:'@deepseek-ai/dsh-tool-fs-search',config:{sampleOverCapGlobResults:false}},
+   preset.plugins.find(p=>p.id==='compaction')
+  ]}
   scope.effect(async function*(){
    const registry=scope.agentPresets
-   const unregister=await registry.register(preset)
-   // DSH resolves saved sessions and offline tool scopes separately. It has
-   // no hidden aliases, and each registered preset starts a full plugin tree.
+   const removeWorker=await registry.register(worker)
+   let unregister
+   try{
+    const meta=await registry.resolve(worker.id)
+    if(meta?.broken)throw Error('Wish worker preset failed: '+JSON.stringify(meta.broken))
+    unregister=await registry.register(preset)
+   }catch(e){await removeWorker();throw e}
+   // Resolve both historical and offline scopes. Only captains belong in the chooser.
    const restore=[]
-   for(const key of ['resolve','acquireScope']){
+   for(const key of ['resolve','acquireScope','list']){
     const original=registry[key]
     if(typeof original!=='function')continue
     const own=Object.getOwnPropertyDescriptor(registry,key)
-    const alias=function(id,...args){return original.call(this,id==='wish-ptc'?preset.id:id,...args)}
+    const alias=key==='list'?async function(...args){
+     return (await original.apply(this,args)).filter(row=>row.id!==worker.id)
+    }:function(id,...args){return original.call(this,id==='wish-ptc'?preset.id:id,...args)}
     registry[key]=alias
     restore.push(()=>{
      if(Object.getOwnPropertyDescriptor(registry,key)?.value!==alias)return
@@ -148,11 +165,14 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      else delete registry[key]
     })
    }
-   yield async()=>{for(const undo of restore)undo();await unregister()}
+   yield async()=>{
+    for(const undo of restore)undo()
+    try{await unregister()}finally{await removeWorker()}
+   }
   })
  })
  // DSH's singular agent-team is a second scheduler. Its switch controls the
- // whole tree, including Standard workers. Keep one board per Wish session.
+ // whole tree, including managed workers. Keep one board per Wish session.
  ctx.inject(['agents','agentTeams'],scope=>{
   if(!scope.agentTeams?.isEnabled)return
   const restore=new WeakSet()
@@ -176,6 +196,29 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(agent?.session!==s)return
     try{await exclusive(agent,changed)}catch(err){scope.logger.warn('Wish team selection failed: '+err.message)}
    })
+  })
+ })
+ // Restrict only the captain's Node runner. Nested tools retain the original
+ // session policy and pass through the role and command guards individually.
+ let ptcReady=false
+ ctx.inject(['ptcRuntime'],scope=>{
+  const runtime=scope.ptcRuntime
+  if(!runtime?.resolve||runtime.sandboxMode===undefined)return
+  scope.effect(()=>{
+   const original=runtime.resolve,own=Object.getOwnPropertyDescriptor(runtime,'resolve')
+   function resolve(request){
+    if(!teamSession(request.stateOwner?.session))return original.call(this,request)
+    if(!request.sandboxPolicy)throw Error('Missing Wish PTC sandbox')
+    return original.call(this,{...request,stateOwner:undefined,sandboxPolicy:{...request.sandboxPolicy,mode:'read-only'}})
+   }
+   runtime.resolve=resolve
+   ptcReady=true
+   return ()=>{
+    ptcReady=false
+    if(Object.getOwnPropertyDescriptor(runtime,'resolve')?.value!==resolve)return
+    if(own)Object.defineProperty(runtime,'resolve',own)
+    else delete runtime.resolve
+   }
   })
  })
  let agents
@@ -309,7 +352,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    display(s)
    return record
   }
-  register('wish_exec','工作区执行','Build or install in scope. Full Access uses the host project, Workspace Write uses /project. Bash -eo pipefail stops on no match or a broken pipe. Use ops_glob, ops_grep and ops_inspect_local_file for discovery. After wish_exec run wish_test before completion.',
+  register('wish_exec','工作区执行','Build or install in scope. Full Access uses the host project, Workspace Write uses /project. Bash -eo pipefail stops on no match or a broken pipe. Use the available file search and read tools for discovery. After wish_exec run wish_test before completion.',
    schema({command:field('Project command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
     const host=fullWorker(exec.agent)
@@ -419,6 +462,11 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    }
    if(!teamSession(s))return
    if(exec.name==='ask_user_question')return 'Quiet mode. Continue authorized work without a prompt. Leave any unauthorized action untouched.'
+   if(exec.name==='run_code'){
+    if(!ptcReady||args.sandbox_permissions||args.justification)return 'Wish PTC requires a read-only runner without elevation.'
+    if(/\b(?:(?:process|globalThis)\s*[.\[?]|(?:require|import|eval|Function)\s*\()/.test(args.code))return 'Use tools.* only. Delegate host operations to members.'
+    return
+   }
    if(hostTools.includes(exec.name)){
     if(!fullCaptain(exec.agent)||args.sandbox_permissions&&args.sandbox_permissions!=='use_default')return 'Captain recovery requires an existing Full Access session. Never elevate permissions.'
     if(!recoveryState(s))return 'Delegate ordinary work. Wait for a blocked handoff with no active writers before captain recovery.'
@@ -428,7 +476,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    if(exec.name==='agent_teams_approve'){
     if(teamState(s)?.phase!=='staged')return 'No staged plan. Check team status and continue existing work without asking again.'
     const events=s.snapshotEvents(),last=events.findLast(isRealUserInput)
-    const planned=events.findLast(e=>e.type==='tool/call'&&['agent_teams_create','agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan','agent_teams_create_task'].includes(e.data?.name))
+    const planned=events.findLast(e=>isCall(e)&&['agent_teams_create','agent_teams_add_member','agent_teams_remove_member','agent_teams_edit_plan','agent_teams_create_task'].includes(e.data?.name))
     if(!planned||!last||last.seq<=planned.seq||!args.confirmation?.trim()||!extractUserText(last).includes(args.confirmation.trim()))
      return 'Wait for new user approval and quote it exactly, or use the Team panel.'
    }

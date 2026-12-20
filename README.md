@@ -2,6 +2,8 @@
 
 在 DSH 里和 GLM 5.4 讨论需求。明确要做的工作由 [AgentTeams](https://github.com/NanmiCoder/dsh-agent-teams/tree/1a75e07e5e287632e53bfe7c2427933b441ed323) 拆成团队任务。GLM 队长 负责分工和汇报，成员直接交换接口约定、失败现象和验证结果。GLM 队长 默认直接启动已授权的工作。明确要求先审批时，团队面板才等待确认。
 
+选择 **Wish Teams** 即可。GLM 队长通过 DSH 的 PTC 执行器批量调度。新成员使用团队专用的 Minimal 精简预设，保留按角色分配的工具、任务提示和独立测试。普通 PTC、Minimal 和 Standard 的配置保持原样。
+
 > 给博客加暗色模式，再修一下 CSV 导出乱码。先看看公开主题库，别换现有依赖。导出字段要改的话先问我。
 
 这个例子可以让 GLM 修复导出，DS 并行调查主题库并打磨界面。集成检查等待实际改动完成。未获授权时保留原导出格式，GLM 队长 继续其余工作并在最后说明。团队、成员、依赖和进度在「团队协作」面板查看。
@@ -50,7 +52,7 @@
 ## 安装与升级
 
 1. 使用 Node.js 22.19+ 或 24+。取上方固定提交的 AgentTeams 0.1.34，在其目录执行 `npm pack --ignore-scripts` 并解压到独立目录，保留上游 LICENSE。
-2. 在本仓库执行 `node po06/scripts/prepare-teams.mjs /absolute/path/to/unpacked/package`，参数指向上一步解压出的 package 目录。脚本对新副本执行一次。上游更新时重新验证适配。
+2. 在本仓库执行 `node po06/scripts/prepare-teams.mjs /absolute/path/to/unpacked/package`，参数指向上一步解压出的 package 目录。脚本对新副本执行一次。升级时同步替换 Wish 与适配后的 AgentTeams，旧适配器仍会派出 Standard 成员。上游更新时重新验证适配。
 3. 在本仓库先执行 `npm ci --ignore-scripts`，再执行 `npm pack --ignore-scripts`。将解压后的 Wish 与适配后的 AgentTeams 分别作为链接 bundle 加入同一个 DSH profile。按[配置示例](examples/profile.patch.yml)指定角色和验收配置。在 DSH 中选择 **Wish Teams**。模型菜单会显示固定开启的 Wish AgentTeams。无需点名或输入命令，讨论照常直接回答，执行任务默认交给团队。Wish 会话自动关闭 DSH 自带的第二套任务板。
 4. 示例配置将 AgentTeams 的 maxMembers 和 DSH 每棵子代理树的 maxActiveSubagents 设为 30。后者也影响同一 profile 的其他模式。普通 PTC 和 Standard 不会自动组队。旧 wish-ptc 标识也运行同一套 AgentTeams。旧工单只供回看，未完成的历史工作需按当前目标重新派工。工作区的 `.agent-teams/` 含任务和消息，勿提交或共享。
 

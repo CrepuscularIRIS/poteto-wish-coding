@@ -8,6 +8,7 @@ import {saveAsset} from '../lib/wish-ptc.js'
 import {teamSession,captainTools,memberTools,teamArguments,validateTeam} from '../lib/wish-teams.js'
 test('Poteto prompts are specific to role and keep acceptance out of the worker',()=>{
  assert.match(rolePrompt('scout'),/top professional/)
+ assert.doesNotMatch(rolePrompt('scout'),/ops_glob|ops_grep|ops_inspect_local_file/)
  assert.match(rolePrompt('build'),/reproduce the bug before touching the code/i)
  assert.match(rolePrompt('recover'),/Test it before the next fix/)
  assert.doesNotMatch(rolePrompt('scout'),/before the next fix/)
@@ -276,22 +277,31 @@ test('M4 can own a narrow repair or critique a plan, never both or the full repo
 
 test('only the current Wish preset is installed and saved sessions reuse it',async()=>{
  const {installWishTeams}=await import('../lib/wish-ptc.js')
- const ids=new Set(['ptc']),effects=[]
+ const ids=new Set(['ptc','minimal','standard']),effects=[],presets=new Map()
  const lookup=function(id){assert.equal(this,registry);assert.ok(ids.has(id));return id}
- const registry={register({id}){ids.add(id);return ()=>ids.delete(id)},resolve:lookup,acquireScope:lookup}
+ const registry={register(p){ids.add(p.id);presets.set(p.id,p);return ()=>ids.delete(p.id)},
+  list:async()=>[...ids].map(id=>({id})),resolve:lookup,acquireScope:lookup}
  installWishTeams({inject(deps,fn){
   if(deps.includes('agentPresets'))fn({agentPresets:registry,effect:gen=>effects.push(gen())})
  }},{})
  const dispose=[]
  for(const effect of effects)dispose.push((await effect.next()).value)
- assert.deepEqual([...ids],['ptc','wish-teams'])
+ assert.deepEqual((await registry.list()).map(p=>p.id),['ptc','minimal','standard','wish-teams'])
+ const captain=presets.get('wish-teams').plugins,worker=presets.get('wish-worker-minimal').plugins
+ assert.ok(captain.some(p=>p.name==='@deepseek-ai/dsh-tool-executor-ptc'))
+ assert.ok(!captainTools.has('run_code'))
+ assert.deepEqual(worker.map(p=>p.id),['persona','tool-bash','tool-fs','tool-fs-search','compaction'])
+ assert.notEqual(worker[0].config.includeRuntimeContext,false)
+ assert.equal(worker.find(p=>p.id==='tool-fs-search').config.sampleOverCapGlobResults,false)
+ assert.equal(registry.resolve('wish-worker-minimal'),'wish-worker-minimal')
+ assert.match(readFileSync(new URL('../scripts/prepare-teams.mjs',import.meta.url),'utf8'),/agentPreset: 'wish-worker-minimal', maxDepth: 1/)
  for(const key of ['resolve','acquireScope']){
   assert.equal(registry[key]('wish-ptc'),'wish-teams')
   assert.equal(registry[key]('ptc'),'ptc')
   assert.equal(registry[key]('wish-teams'),'wish-teams')
  }
  for(const fn of dispose.reverse())await fn()
- assert.deepEqual([...ids],['ptc'])
+ assert.deepEqual([...ids],['ptc','minimal','standard'])
  assert.equal(registry.resolve,lookup)
  assert.equal(registry.acquireScope,lookup)
 })

@@ -62,9 +62,9 @@ patch('quality-gates','Escalate to the user instead of inventing another needs_r
 patch('capabilities','return agent !== undefined && states.get(agent)?.member ? TEAM_MEMBER_PROMPT : captainPrompt;',`
             if (teamMember(agent?.session)) return TEAM_MEMBER_PROMPT;
             return teamSession(agent?.session) ? captainPrompt : '';`)
-// Wish captains deliberately have no filesystem preset. Give workers Standard,
+// Keep the captain's PTC transport out of worker sessions. Use scoped Minimal,
 // with the role restrictions applied by Wish before their first model request.
-patch('harness-compat','...request, signal: spec.signal, delivery:',"...request, agentPreset: 'standard', maxDepth: 1, signal: spec.signal, delivery:")
+patch('harness-compat','...request, signal: spec.signal, delivery:',"...request, agentPreset: 'wish-worker-minimal', maxDepth: 1, signal: spec.signal, delivery:")
 // A peer can be inside a slow tool when its colleague finishes. Preserve only
 // same-attempt peer facts. Failed/reassigned work and captain mail stay unchanged.
 patch('mailbox','message.sourceTaskStatus === task.status)',"message.sourceTaskStatus === task.status || (message.to !== CAPTAIN_KEY && task.status === 'completed' && message.sourceTaskStatus === 'in_progress'))")

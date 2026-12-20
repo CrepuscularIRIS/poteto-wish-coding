@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {installWishTeams} from '../lib/wish-ptc.js'
 import {teamId,teamArguments} from '../lib/wish-teams.js'
 
-function fixture(t,enabled=true){
+function fixture(t,enabled=true,runtime){
  const cwd=mkdtempSync(join(tmpdir(),'captain-integration-'))
  t.after(()=>rmSync(cwd,{recursive:true,force:true}))
  const goal={id:'g',revision:1,phase:'active'}
@@ -24,11 +24,47 @@ function fixture(t,enabled=true){
  }}}
  const scope={agents:new Map([[session.id,agent]]),on(name,cb){on[name]=cb},
   tools:{register(){},guard(fn){guard=fn}},systemPrompt:{context(c){context=c.text}}}
- installWishTeams({inject(deps,cb){if(deps.includes('tools'))cb(scope)}},{config:{captainFallback:enabled},home:cwd})
+ installWishTeams({inject(deps,cb){if(deps.includes('tools'))cb(scope)
+  if(runtime&&deps.includes('ptcRuntime'))cb({ptcRuntime:runtime,effect:install=>t.after(install())})
+ }},{config:{captainFallback:enabled},home:cwd})
  on['agent/created']({agent})
  return {team,goal,persist,agent,tools:()=>allow,prompt:()=>context({agent}),call:(name,args={})=>guard({agent,name,arguments:name==='bash'?{command:'npm run build',...args}:args}),
   async mode(value){mode=value;on['session/event'](session,{type:'sandbox/mode',data:{mode:value}});await Promise.resolve()}}
 }
+test('only the Wish captain gets read-only PTC with scoped nested operations',t=>{
+ const resolve=req=>req,runtime={resolve,sandboxMode:'workspace-write'}
+ const f=fixture(t,true,runtime)
+ t.after(()=>assert.equal(runtime.resolve,resolve))
+ const req={stateOwner:f.agent,sandboxPolicy:{mode:'danger-full-access',workspaceRoot:'/demo'}}
+ const confined=runtime.resolve(req)
+ assert.equal(confined.sandboxPolicy.mode,'read-only')
+ assert.equal(confined.sandboxPolicy.workspaceRoot,'/demo')
+ assert.equal(confined.stateOwner,undefined)
+ assert.equal(req.sandboxPolicy.mode,'danger-full-access')
+ assert.equal(f.call('run_code',{code:'return tools.agent_teams_status({})'}),undefined)
+ assert.ok(f.call('run_code',{code:'return 1',sandbox_permissions:'danger-full-access'}))
+ assert.ok(f.call('run_code',{code:'await import("node:fs")'}))
+ assert.equal(f.call('run_code',{code:'return tools.create_goal({objective:"Improve CSV import process"})'}),undefined)
+ f.team.tasks[0].status='in_progress';f.persist()
+ assert.ok(f.call('bash'))
+ assert.ok(f.call('update_goal',{action:'complete'}))
+ f.agent.session.header.agentPreset='ptc'
+ assert.equal(runtime.resolve(req),req)
+ assert.ok(fixture(t).call('run_code',{code:'return 1'}))
+})
+test('a plan edited through a PTC batch requires new confirmation',t=>{
+ const f=fixture(t)
+ f.team.phase='staged';f.persist()
+ const events=f.agent.session.snapshotEvents()
+ f.agent.session.snapshotEvents=()=>events
+ const add=(type,data)=>events.push({seq:events.length+1,type,data})
+ const plan=()=>add('tool/ptc-dispatch-start',{name:'agent_teams_edit_plan'})
+ plan()
+ add('user/message',{source:{kind:'user'},content:[{type:'text',text:'go ahead'}]})
+ assert.equal(f.call('agent_teams_approve',{confirmation:'go ahead'}),undefined)
+ plan()
+ assert.match(f.call('agent_teams_approve',{confirmation:'go ahead'}),/new user approval/)
+})
 test('captain takes ownership only after a real handoff and never for a paused team',t=>{
  const f=fixture(t)
  for(const name of ['read','edit','write','bash']){assert.ok(f.tools().includes(name));assert.equal(f.call(name),undefined)}

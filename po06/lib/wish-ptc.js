@@ -3,11 +3,11 @@ import {commandProblem} from './dsh-command-safety.js'
 import {createHash,randomUUID} from 'node:crypto'
 import {statSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {armTestScope,checkedPath,projectRoot,testCommand,workspaceCommand,testOutcome} from './wish-scope.js'
+import {armTestScope,checkedPath,hostCommand,projectRoot,testCommand,workspaceCommand,testOutcome} from './wish-scope.js'
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
-import {writer,workspaceRole,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem,publishMethods} from './wish-teams.js'
+import {writer,workspaceRole,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,teamId,closeTeam,teamRevision,teamState,completionProblem,publishMethods} from './wish-teams.js'
 import {teamPrompt,rolePrompt,methodLabels} from './poteto.js'
 export {rolePrompt}
 export const isWish=teamSession
@@ -187,7 +187,17 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
  ctx.inject(['agents','subagents','tools','systemPrompt'],scope=>{
   if(!scope.agents||!scope.tools?.guard||!scope.systemPrompt)return
   agents=scope.agents
-  const safety=config.commandSafety===true||config.captainFallback===true
+  const inherit=config.workerAccess==='inherit'
+  const safety=config.commandSafety===true||config.captainFallback===true||inherit
+  const modeOf=agent=>agent?.ctx?.get?.('sandboxPolicy')?.resolve({session:agent.session})?.mode
+  function fullWorker(agent){
+   if(!inherit||modeOf(agent)!=='danger-full-access')return false
+   const s=agent.session,m=teamMember(s)
+   if(!m||!workspaceRole(m.role))return false
+   const parent=agents.get(s.header.parentSession)
+   return teamSession(parent?.session)&&modeOf(parent)==='danger-full-access'&&
+    parent.session.header.cwd===s.header.cwd&&teamId(parent.session)===m.id
+  }
   const selected=new WeakMap(),proof=new WeakMap(),tests=new Map(),flights=new Set(),checks=new Map()
   function configure(agent){
    const s=agent.session,m=teamMember(s),previous=selected.get(agent)
@@ -203,8 +213,8 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    if(previous&&previous.fallback===fallback)return
    previous?.lift?.()
    // Keep delegated approval pinned to never and only narrow inherited file access.
-   if(m){
-    const mode=agent.ctx?.get?.('sandboxPolicy')?.resolve({session:s}).mode
+   if(m&&!fullWorker(agent)){
+    const mode=modeOf(agent)
     const limit=workspaceRole(m.role)||memberTools(m.role).has('wish_asset')?'workspace-write':'read-only'
     if(mode==='danger-full-access'||mode==='workspace-write'&&limit==='read-only')s.append('sandbox/mode',{mode:limit})
    }
@@ -269,7 +279,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    const s=agent?.session
    if(retired(s))return 'Historical worker. Stop here. Do not resume or repeat this work.'
    if(!teamSession(s)&&!teamMember(s))return ''
-   const prompt=teamPrompt(s)+(safety?'\nDSH shell policy: no deletion, process termination or restart commands. Never pass a safety denial to another actor or work around it.':'')
+   const prompt=teamPrompt(s,fullWorker(agent))+(safety?'\nDSH shell policy: no deletion, process termination or restart commands. Never pass a safety denial to another actor or work around it.':'')
    if(!fullCaptain(agent))return prompt
    const handoff=recoveryState(s)
    return prompt+'\n'+(handoff?
@@ -298,27 +308,33 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    display(s)
    return record
   }
-  register('wish_exec','工作区执行','Workspace Write. Run a command from /project with network, private temporary HOME and writes only under your assigned directory. Use relative paths. No host install. Does not count as verification.',
+  register('wish_exec','工作区执行','Run an assigned command using the current worker policy. Full Access runs in the host project, Workspace Write in /project. Respect ownership. Use wish_test for separate verification.',
    schema({command:field('Project command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
-    if(exec.agent.ctx?.get?.('sandboxPolicy')?.resolve({session:s}).mode!=='workspace-write')
-     return {error:'Requires workspace-write. Respect the session sandbox and report the blocker.'}
+    const host=fullWorker(exec.agent)
+    if(!host&&modeOf(exec.agent)!=='workspace-write')
+     return {error:'Requires workspace-write or inherited Full Access from the current captain. Report the blocker.'}
+    if(host){
+     const problem=commandProblem('wish_exec',args,s.header.cwd)
+     if(problem)return {error:problem}
+    }
     const root=commandRoot(s,task?.attemptId)
     if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Wait for a command slot.'}
     // A workspace command can change the files covered by an earlier check.
     pendingProof(s,task)
     flights.add(s.id)
     try{
+     if(host)return await executeBounded(s,task,exec,id=>hostCommand(args.command,id),'Full Access project command',true)
      return await executeBounded(s,task,exec,id=>workspaceCommand(s.header.cwd,root,args.command,id),'Workspace command')
     }finally{flights.delete(s.id)}
    })
-  async function executeBounded(s,task,exec,prepare,description){
+  async function executeBounded(s,task,exec,prepare,description,host=false){
    const id='wish-test-'+randomUUID(),command=prepare(id)
-   tests.set(id,{childId:s.id,command,attempt:task.attemptId})
+   tests.set(id,{childId:s.id,command,attempt:task.attemptId,host})
    const calls=[{id,name:'bash',arguments:JSON.stringify({command,description,timeoutMs:90000})}]
    let disarm
    try{
-    disarm=armTestScope(id)
+    if(!host)disarm=armTestScope(id)
     const batch=await scope.tools.execute({calls,agent:exec.agent,signal:exec.signal,toolSet:exec.toolSet})
     if(exec.signal?.aborted||activeTask(s)?.attemptId!==task.attemptId)return {state:'cancelled'}
     return testOutcome(batch.results?.[0]?.result,id)
@@ -377,6 +393,10 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    // Inspect raw commands before the sandbox wrapper. memberAccess below verifies
    // the exact in-flight wrapper, session, attempt, timeout and arguments.
    const wrapped=exec.name==='bash'&&s?.id&&tests.get(exec.callId)?.childId===s.id&&teamMember(s)
+   if(wrapped&&tests.get(exec.callId).host){
+    if(!fullWorker(exec.agent))return 'Worker Full Access no longer available.'
+    try{commandRoot(s,tests.get(exec.callId).attempt)}catch{return 'Assignment changed before host dispatch.'}
+   }
    if(safety&&!wrapped){
     const problem=commandProblem(exec.name,args,s?.header?.cwd)
     if(problem)return problem

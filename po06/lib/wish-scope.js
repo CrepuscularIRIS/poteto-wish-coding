@@ -159,8 +159,17 @@ function boundedCommand(cwd,command,receipt,root){
   '--dev /dev --proc /proc --tmpfs /tmp --setenv HOME /tmp --setenv PATH /usr/bin:/bin '+
   mounts+' '+masks.join(' ')+' --chdir /project -- /bin/bash --noprofile --norc -eo pipefail -c '+quote(command)
  const run='/bin/bash --noprofile --norc -c '+quote(isolated)
+ return withReceipt(run,receipt)
+}
+
+// Use the host only for an explicit, live Full Access grant. Never as a sandbox retry.
+export function hostCommand(command,receipt){
+ if(typeof command!=='string'||!command.trim()||command.length>4000||command.includes('\0'))throw Error('Invalid host command')
+ return withReceipt('/bin/bash --noprofile --norc -eo pipefail -c '+quote(command),receipt)
+}
+function withReceipt(run,receipt){
  if(!receipt)return run
- // Only the outer host can print the nonce. Keep it after capped output, even on failure.
+ // Keep the exit status after capped output, even on failure.
  return '/bin/bash --noprofile --norc -c '+quote('set -o pipefail; '+run+' 2>&1 | /usr/bin/tail -c 12000; rc=$?; printf "\\n%s:%s\\n" '+quote(receipt)+' "$rc"; exit "$rc"')
 }
 

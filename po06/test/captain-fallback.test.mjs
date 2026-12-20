@@ -83,3 +83,64 @@ test('DSH shell policy covers recovery, ordinary sessions, OPS and worker tools 
  assert.match(f.call('bash',{command:'npm run build',workdir:'does-not-exist'})||'',/DSH safety/)
  assert.equal(f.call('read',{file_path:'restart.md'}),undefined)
 })
+
+test('workers inherit a live full-access captain, run on the host and keep isolated checks',async t=>{
+ const {spawnSync}=await import('node:child_process')
+ const f=fixture(t)
+ const captain=f.agent,cwd=captain.session.header.cwd
+ const apps=new Map([[captain.session.id,captain]])
+ const tools=new Map(),events=[]
+ let created,guard,context,executions=0
+ const scope={agents:apps,on(n,cb){if(n==='agent/created')created=cb},systemPrompt:{context(c){context=c.text}},
+  tools:{register(d){tools.set(d.name,d)},guard(fn){guard=fn},execute({calls:[c],agent}){
+   const args=JSON.parse(c.arguments)
+   assert.equal(guard({agent,name:c.name,callId:c.id,arguments:args}),undefined)
+   executions++
+   if(args.description==='Isolated team check'){
+    assert.match(args.command,/\/usr\/bin\/bwrap/)
+    return {results:[{result:{content:[{text:c.id+':0'}]}}]}
+   }
+   assert.doesNotMatch(args.command,/bwrap|memory\.max/)
+   const result=spawnSync('/bin/bash',['-c',args.command],{cwd,encoding:'utf8',timeout:5000})
+   return {results:[{result:{isError:result.status!==0,content:[{text:result.stdout}]}}]}
+  }}}
+ installWishTeams({inject(deps,cb){if(deps.includes('tools'))cb(scope)}},{config:{workerAccess:'inherit'},home:cwd})
+ mkdirSync(join(cwd,'src'))
+ function child(name,mode='danger-full-access'){
+  const id='worker-'+name
+  const session={id,header:{origin:'subagent',cwd,parentSession:captain.session.id},
+   snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+f.team.id+':'+name}}],
+   append(type,data){if(type==='sandbox/mode')mode=data.mode;events.push({type,data})}}
+  const agent={session,model:{current(){}},ctx:{get:()=>({resolve:()=>({mode})})}}
+  apps.set(id,agent)
+  created({agent})
+  return {agent,mode:()=>mode}
+ }
+ const worker=child('build'),agent=worker.agent
+ assert.equal(worker.mode(),'danger-full-access')
+ for(const name of ['develop','planner','investigate','scout','verify','recover','relief'])assert.equal(child(name).mode(),'danger-full-access',name)
+ assert.equal(child('rea').mode(),'read-only')
+ assert.equal(child('develop2','workspace-write').mode(),'workspace-write')
+ assert.equal(child('build2','read-only').mode(),'read-only')
+ f.team.members=[{name:'build',id:agent.session.id,model:'glm-5.4[1m]',provider:'litellm',writeRoot:'src'}]
+ const task={id:'t1',assignee:'build',status:'in_progress',attemptId:'one',inScope:['src/']}
+ f.team.tasks=[task];f.persist()
+ const run=command=>tools.get('wish_exec').execute({command},{agent})
+ assert.match(context({agent}),/Full Access/)
+ const ok=await run("printf '%s' \"$PWD\"")
+ assert.equal(ok.state,'ready')
+ assert.equal(ok.text.trim(),cwd)
+ assert.equal((await run('exit 7')).state,'failed')
+ assert.match(guard({agent,name:'wish_exec',arguments:{command:'rm x'}}),/DSH safety/)
+ assert.match(guard({agent,name:'wish_exec',arguments:{command:'reboot'}}),/DSH safety/)
+ assert.ok(guard({agent,name:'bash',arguments:{command:'pwd'}}))
+ assert.ok(guard({agent,name:'edit',arguments:{file_path:'peer/file'}}))
+ assert.equal((await tools.get('wish_test').execute({command:'node --test'},{agent})).state,'ready')
+ f.team.halted=true;f.persist()
+ assert.ok((await run('pwd')).error)
+ f.team.halted=false;f.persist()
+ await f.mode('workspace-write')
+ assert.ok((await run('pwd')).error)
+ assert.equal(child('build3').mode(),'workspace-write')
+ assert.equal(executions,3)
+})

@@ -119,9 +119,26 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
  ctx.inject(['agentPresets'],scope=>{
   if(!scope.agentPresets?.register)return
   const preset=JSON.parse(readFileSync(new URL('./wish-ptc-preset.json',import.meta.url),'utf8'))
-  for(const definition of [preset,{...structuredClone(preset),id:'wish-ptc',name:'Wish Teams（旧会话兼容）',order:8}]){
-   scope.effect(async function*(){yield await scope.agentPresets.register(definition)})
-  }
+  scope.effect(async function*(){
+   const registry=scope.agentPresets
+   const unregister=await registry.register(preset)
+   // DSH resolves saved sessions and offline tool scopes separately. It has
+   // no hidden aliases, and each registered preset starts a full plugin tree.
+   const restore=[]
+   for(const key of ['resolve','acquireScope']){
+    const original=registry[key]
+    if(typeof original!=='function')continue
+    const own=Object.getOwnPropertyDescriptor(registry,key)
+    const alias=function(id,...args){return original.call(this,id==='wish-ptc'?preset.id:id,...args)}
+    registry[key]=alias
+    restore.push(()=>{
+     if(Object.getOwnPropertyDescriptor(registry,key)?.value!==alias)return
+     if(own)Object.defineProperty(registry,key,own)
+     else delete registry[key]
+    })
+   }
+   yield async()=>{for(const undo of restore)undo();await unregister()}
+  })
  })
  // DSH's singular agent-team is a second scheduler. Its switch controls the
  // whole tree, including Standard workers. Keep one board per Wish session.

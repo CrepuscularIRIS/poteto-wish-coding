@@ -1,6 +1,6 @@
 # Wish Teams 的执行规则
 
-所有 Wish 会话由 AgentTeams 管理成员、任务依赖、消息、重派和恢复。Wish 提供角色、工具限制、Poteto 方法和最终验收。旧会话兼容入口仅复用预设和历史记录。
+所有 Wish 会话由 AgentTeams 管理成员、任务依赖、消息、重派和恢复。Wish 提供角色、工具限制、Poteto 方法和最终验收。菜单只注册一个 Wish Teams。恢复旧会话时，DSH 通过原有的 `wish-ptc` 标识加载当前预设，保留历史记录。
 
 ## 先确认要解决的问题
 

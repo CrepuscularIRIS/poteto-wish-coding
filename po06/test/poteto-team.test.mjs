@@ -273,3 +273,25 @@ test('M4 can own a narrow repair or critique a plan, never both or the full repo
   assert.ok(!memberAccess(child,'bash',{command:'echo bypass'}))
  }finally{rmSync(cwd,{recursive:true,force:true})}
 })
+
+test('only the current Wish preset is installed and saved sessions reuse it',async()=>{
+ const {installWishTeams}=await import('../lib/wish-ptc.js')
+ const ids=new Set(['ptc']),effects=[]
+ const lookup=function(id){assert.equal(this,registry);assert.ok(ids.has(id));return id}
+ const registry={register({id}){ids.add(id);return ()=>ids.delete(id)},resolve:lookup,acquireScope:lookup}
+ installWishTeams({inject(deps,fn){
+  if(deps.includes('agentPresets'))fn({agentPresets:registry,effect:gen=>effects.push(gen())})
+ }},{})
+ const dispose=[]
+ for(const effect of effects)dispose.push((await effect.next()).value)
+ assert.deepEqual([...ids],['ptc','wish-teams'])
+ for(const key of ['resolve','acquireScope']){
+  assert.equal(registry[key]('wish-ptc'),'wish-teams')
+  assert.equal(registry[key]('ptc'),'ptc')
+  assert.equal(registry[key]('wish-teams'),'wish-teams')
+ }
+ for(const fn of dispose.reverse())await fn()
+ assert.deepEqual([...ids],['ptc'])
+ assert.equal(registry.resolve,lookup)
+ assert.equal(registry.acquireScope,lookup)
+})

@@ -19,6 +19,8 @@
     legacyPTC: false
     # Member routes are shared with the adapter via po06/lib/wish-teams.js.
     wishTeams:
+      commandSafety: true
+      captainFallback: true
       models:
         router: { provider: litellm, model: "glm-5.4[1m]", reasoningEffort: medium }
     codexReview:

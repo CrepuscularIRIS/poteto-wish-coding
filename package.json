@@ -19,6 +19,7 @@
     "./package.json": "./package.json"
   },
   "license": "BSD-3-Clause",
+  "bundleDependencies": ["cc-safety-net"],
   "peerDependencies": {
     "cordis": ">=4.0.0-rc <5"
   },
@@ -82,5 +83,8 @@
     "agent-teams",
     "visual-polish",
     "code-review"
-  ]
+  ],
+  "dependencies": {
+    "cc-safety-net": "2.10.1"
+  }
 }

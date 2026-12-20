@@ -1,5 +1,7 @@
 # Third-party notices
 
+- [CC Safety Net 2.10.1](https://github.com/kenryu42/cc-safety-net) — MIT © 2026 J Liew. Bundled with its LICENSE. The local DSH command rules are separate.
+
 - [WestFox-AwA/dsh-wish-specializer](https://github.com/WestFox-AwA/dsh-wish-specializer) — original BSD-3-Clause implementation; see LICENSE. Poteto Wish Coding is an independent modified fork.
 - DSH is the host runtime and not redistributed with this package. This repository does not redistribute MSYS2/Bash runtime binaries.
 - [NanmiCoder/dsh-agent-teams](https://github.com/NanmiCoder/dsh-agent-teams/tree/1a75e07e5e287632e53bfe7c2427933b441ed323) — MIT © 2026 程序员阿江(Relakkes). Separately installed. Preserve its LICENSE when packaging the adapter.

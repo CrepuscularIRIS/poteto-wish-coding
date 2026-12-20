@@ -27,6 +27,16 @@
 - 正常进度留在看板。异常、阻塞和用户消息仍能唤醒 GLM 队长。最后由 DSH 的 Goal 回合发起结案，第一次 complete 触发 Desktop，验收通过后再次 complete 只登记完成。一个原生 Goal 对应一张验收工单。发出后，修改目标、修复、恢复会话或输入“重试 Codex 验收”都不会再派单。新工单优先沿用同一项目原有的空闲验收对话，只认本次回复。发现缺陷时，单一 GLM 交付任务沿用原权限自动返工，DS 本地复核。其他情况由队长按已有权限分派。局部复核不代表新版已通过 Desktop 验收。
 - 升级时同时更新 Wish 和按下方脚本适配的 AgentTeams。新建团队使用新策略，已有审查记录不回填。
 
+## 主会话接管
+
+在 Desktop 的 `dsh-wish-specializer.config.wishTeams` 下设置 `captainFallback: true`，并在主会话选择 Full Access。默认关闭。成员遇到拒写、只读挂载、内存或超时限制时，报告 `CAPTAIN_HANDOFF`、文件路径和已有证据。成员停止执行后，队长可使用宿主的文件工具与 bash 接手集成和构建。宿主仍检查权限。暂停团队、降低主会话权限或切换模式会停止接管。独立复核和最终验收仍按原流程执行。
+
+### DSH 命令保护
+
+同层的 `commandSafety: true` 对加载本插件的 DSH profile 内各模式生效。启用接管时自动强制开启。内置 [CC Safety Net](https://github.com/kenryu42/cc-safety-net) 的本地命令检查，并额外拒绝显式 rm、关机、重启、服务重启和终止进程等命令。覆盖 bash、ops_bash、wish_exec、wish_test 等入口。检查失败、只提供 script_path 或无法确认工作目录时拒绝执行。不会修改系统 shell、Codex 或其他应用的配置。
+
+检查对象是传入的命令文本。保守规则可能误拦包含这些词的命令。脚本内部、依赖的安装钩子、动态生成的命令、直接文件工具及其他插件自有执行器不受完整约束。需要强隔离时保留 Workspace Write 或只读模式。
+
 ## 界面验收
 
 在 Goal 中写明网页或原生应用的入口和要验证的操作。Codex Desktop 在一次验收中用 Browser Use 操作内置浏览器，用 Computer Use 操作原生窗口。两端都要求时，每端都需要独立的操作和前后画面。缺少工具或证据时标为未验证。Worker 负责开发和本地测试。纯代码与实验报告按原目标验收，无需安装 Ego。
@@ -35,7 +45,7 @@
 
 1. 使用 Node.js 22.19+ 或 24+。取上方固定提交的 AgentTeams 0.1.34，在其目录执行 `npm pack --ignore-scripts` 并解压到独立目录，保留上游 LICENSE。
 2. 在本仓库执行 `node po06/scripts/prepare-teams.mjs /absolute/path/to/unpacked/package`，参数指向上一步解压出的 package 目录。脚本对新副本执行一次。上游更新时重新验证适配。
-3. 在本仓库执行 `npm pack --ignore-scripts`。将解压后的 Wish 与适配后的 AgentTeams 分别作为链接 bundle 加入同一个 DSH profile。按[配置示例](examples/profile.patch.yml)指定角色和验收配置。在 DSH 中选择 **Wish Teams**。模型菜单会显示固定开启的 Wish AgentTeams。无需点名或输入命令，讨论照常直接回答，执行任务默认交给团队。Wish 会话自动关闭 DSH 自带的第二套任务板。
+3. 在本仓库先执行 `npm ci --ignore-scripts`，再执行 `npm pack --ignore-scripts`。将解压后的 Wish 与适配后的 AgentTeams 分别作为链接 bundle 加入同一个 DSH profile。按[配置示例](examples/profile.patch.yml)指定角色和验收配置。在 DSH 中选择 **Wish Teams**。模型菜单会显示固定开启的 Wish AgentTeams。无需点名或输入命令，讨论照常直接回答，执行任务默认交给团队。Wish 会话自动关闭 DSH 自带的第二套任务板。
 4. 示例配置将 AgentTeams 的 maxMembers 和 DSH 每棵子代理树的 maxActiveSubagents 设为 30。后者也影响同一 profile 的其他模式。普通 PTC 和 Standard 不会自动组队。旧 wish-ptc 标识也运行同一套 AgentTeams。旧工单只供回看，未完成的历史工作需按当前目标重新派工。工作区的 `.agent-teams/` 含任务和消息，勿提交或共享。
 
 运行 `npm test` 和 `npm run pack:check` 检查插件及发布内容。

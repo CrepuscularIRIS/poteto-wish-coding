@@ -8,7 +8,7 @@
       "id": "persona",
       "name": "@deepseek-ai/dsh-persona",
       "config": {
-        "prefix": "Wish Teams uses AgentTeams exclusively for execution. Discuss questions directly. Never run a second task board."
+        "prefix": "Wish Teams delegates to AgentTeams by default. Use captain recovery only on authorized handoffs. Discuss questions directly. Never run a second task board."
       }
     },
     {

@@ -89,7 +89,7 @@ test('writeRoot is independent of prose on creation, expansion and staged edits'
  for(const bad of [prose,'../','/tmp','./.agent-teams','',null,'core/../ui']){
   assert.throws(()=>add({name:'build3',role:'.',writeRoot:bad}))
  }
- assert.throws(()=>add({name:'recover',writeRoot:'citadel'}),/read-only/)
+ assert.equal(add({name:'recover',writeRoot:'citadel'}).writeRoot,'citadel')
  input.plan.members[0].writeRoot='citadel/'
  const p=teamPlan(session,input)
  const m=p.plan.members[0]
@@ -390,12 +390,13 @@ test('same finding id on two branches requires the right repair and an independe
   assert.match(check(delta),/failed tasks failb/)
 })
 
-test('only one read-only Kimi planner is allowed alongside ordinary workers',async()=>{
+test('only one workspace Kimi planner is allowed alongside ordinary workers',async()=>{
  const {memberTools}=await import('../lib/wish-teams.js')
  const p=plan()
  p.plan.members.push({name:'planner'})
  assert.equal(teamPlan(session,p).plan.members.at(-1).model,'k3.1-pro')
- for(const name of ['write','edit','bash','wish_asset'])assert.equal(memberTools('planner').has(name),false)
+ for(const name of ['write','edit','wish_exec','wish_test','bash'])assert.ok(memberTools('planner').has(name))
+ assert.ok(!memberTools('planner').has('wish_asset'))
  p.plan.members.push({name:'planner2'})
  assert.throws(()=>teamPlan(session,p),/one Kimi/)
 })

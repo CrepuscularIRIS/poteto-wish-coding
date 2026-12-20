@@ -132,6 +132,13 @@ function boundedCommand(cwd,command,receipt,root){
  let setup='',mounts='--ro-bind '+quote(base)+' /project'
  if(root){
   const dir=resolve(base,root)
+  if(root==='.'){
+   const area=resolve(base,'.wish-work')
+   if(lstatSync(area,{throwIfNoEntry:false})){
+    checkedPath(base,area)
+    masks.push('--ro-bind '+quote(area)+' /project/.wish-work')
+   }
+  }
   const stat=lstatSync(dir,{throwIfNoEntry:false})
   if(stat?!stat.isDirectory():/\.[^/]+$/.test(dir))throw Error('wish_exec requires an assigned directory. Use edit for single files.')
   if(!stat)setup='/usr/bin/mkdir -p -- '+quote(dir)+'; '

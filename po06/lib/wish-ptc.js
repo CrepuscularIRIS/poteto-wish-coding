@@ -6,7 +6,7 @@ import {armTestScope,checkedPath,projectRoot,testCommand,workspaceCommand,testOu
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
-import {writer,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
+import {writer,workspaceRole,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
 import {teamPrompt,rolePrompt} from './poteto.js'
 export {rolePrompt}
 export const isWish=teamSession
@@ -186,7 +186,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    // Keep delegated approval pinned to never and only narrow inherited file access.
    if(m){
     const mode=agent.ctx?.get?.('sandboxPolicy')?.resolve({session:s}).mode
-    const limit=writer(m.role)||memberTools(m.role).has('wish_asset')?'workspace-write':'read-only'
+    const limit=workspaceRole(m.role)||memberTools(m.role).has('wish_asset')?'workspace-write':'read-only'
     if(mode==='danger-full-access'||mode==='workspace-write'&&limit==='read-only')s.append('sandbox/mode',{mode:limit})
    }
    const tools=agent.ctx?.tools,visible=tools?.view?.(agent)?.restrictableNames
@@ -307,7 +307,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    const args=exec.arguments||{}
    if(teamMember(s)){
     if(!memberAccess(s,exec.name,args,tests,exec.callId)){
-     if(exec.name==='bash'&&writer(teamMember(s).role))return 'Use wish_exec for workspace commands or wish_test for independent verification. No raw host shell.'
+     if(exec.name==='bash'&&workspaceRole(teamMember(s).role))return 'Use wish_exec for workspace commands or wish_test for independent verification. No raw host shell.'
      if(['write','edit'].includes(exec.name))return 'Write denied. Stop retrying. Report the path to the captain. Check active ownership, member.writeRoot, task inScope and exclusions. A role description grants no access.'
      return 'Outside assigned team role, path or active task.'
     }

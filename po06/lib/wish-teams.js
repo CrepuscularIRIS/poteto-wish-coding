@@ -9,6 +9,11 @@ const routes={planner:'k3.1-pro',build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'
 export const teamLimit=30
 export const memberNaming='Use '+Object.keys(routes).join(', ')+' with optional numeric suffixes (investigate1, investigate2). Put the topic in role.'
 export const writer=r=>r==='build'||r==='develop'||r==='relief'
+// File capabilities are separate from delivery roles. Writing a plan or
+// independent probe must not enqueue review of the reviewer.
+export const workspaceRole=r=>writer(r)||['planner','scout','investigate','recover','verify'].includes(r)
+const workArea='.wish-work'
+export const memberOutput=(member,m)=>member?.writeRoot??(writer(m.role)?member?.role:workArea+'/'+m.id+'/'+m.name)
 const assetRole=r=>r==='visual'||r==='model'
 const specialty=r=>assetRole(r)||r==='rescue'||r==='relief'
 const role=name=>name?.replace(/[0-9]+$/,'')
@@ -50,17 +55,20 @@ function writeRoot(cwd,m){
  const legacy=!Object.hasOwn(m,'writeRoot')
  const value=legacy?m.role:m.writeRoot
  if(role(m.name)==='relief'&&(legacy||!value||value==='.'||value==='./'))throw Error('M4 relief needs a dedicated writeRoot below the project root')
+ if(value==='.'&&role(m.name)==='verify')throw Error('Use a separate review directory')
  if(value==='.')return '.'
  const invalid=()=>Error('Set writeRoot to one relative path, e.g. "citadel/". Keep the description in role.')
  if(typeof value!=='string'||!value.trim()||value!==value.trim()||isAbsolute(value)||
     /[，；。：,;:\n\r]/u.test(value)||legacy&&(!/^[\w.@+/-]+$/.test(value)||/^(writer|engineer|developer|implementer|build|develop|worker)$/i.test(value)))throw invalid()
- try{return checkedPath(cwd,value)}catch{throw invalid()}
+ const path=checkedPath(cwd,value)
+ if(contains(workArea,path))throw invalid()
+ return path
 }
 function within(root,path){return root==='.'||contains(root,path)}
 function assignment(cwd,members,task){
  const m=members.find(x=>x.name===task.assignee&&x.status!=='removed')
  if(!m||!writer(role(m.name))){
-  if(['implementation','repair'].includes(task.kind))throw Error('Assign implementation and repair to build, develop or scoped relief. Use recover for read-only diagnosis.')
+  if(['implementation','repair'].includes(task.kind))throw Error('Assign implementation and repair to build, develop or scoped relief. Use recover for diagnosis.')
   return
  }
  const root=writeRoot(cwd,m)
@@ -88,10 +96,11 @@ function scopes(cwd,members){
   if(!Object.hasOwn(routes,r)||!/^([a-z]+)\d*$/.test(m.name))throw Error(memberNaming)
   if(r==='planner'&&++planners>1)throw Error('Use one Kimi planner and reuse it for later decisions')
   if(specialty(r)&&++assets>1)throw Error('Use only one M4 specialist')
-  if(!writer(r)){
+  if(!workspaceRole(r)){
    if(m.writeRoot!==undefined)throw Error('This role is read-only for project files')
    continue
   }
+  if(!writer(r)&&m.writeRoot===undefined)continue
   let root
   try{root=writeRoot(cwd,m)}catch(err){
    // Old, already-spawned members may have only a prose role. They have
@@ -108,8 +117,8 @@ function routedMember(cwd,m){
  const {name}=m
  const r=role(name)
  if(!Object.hasOwn(routes,r))throw Error(memberNaming)
- if(!writer(r)&&m.writeRoot!==undefined)throw Error('This role is read-only for project files')
- return {name,role:m.role?.trim()||r,...writer(r)&&{writeRoot:writeRoot(cwd,m)},provider:'litellm',model:routes[r],...(!specialty(r)&&{reasoning_effort:'high'})}
+ if(!workspaceRole(r)&&m.writeRoot!==undefined)throw Error('This role is read-only for project files')
+ return {name,role:m.role?.trim()||r,...(writer(r)||m.writeRoot!==undefined)&&{writeRoot:writeRoot(cwd,m)},provider:'litellm',model:routes[r],...(!specialty(r)&&{reasoning_effort:'high'})}
 }
 // Check the resulting roster under AgentTeams' own write lock, including UI mutations.
 export function validateTeam(root,team){
@@ -144,7 +153,7 @@ export function teamArguments(s,tool,args){
    if(op.action==='update_member'){
     if(Object.keys(op).some(k=>!['action','member_name','role','writeRoot'].includes(k)))throw Error('Change role or writeRoot only. Routes are fixed by member name.')
     if(Object.hasOwn(op,'writeRoot')){
-     if(!writer(role(op.member_name)))throw Error('This role is read-only for project files')
+     if(!workspaceRole(role(op.member_name)))throw Error('This role is read-only for project files')
      return {...op,writeRoot:writeRoot(s.header.cwd,{...op,name:op.member_name})}
     }
    }
@@ -185,7 +194,7 @@ function planApproval(s){
 const open=t=>['pending','claimed','in_progress'].includes(t.status)
 const ordinary=t=>!t.kind||t.kind==='work'
 const delivery=t=>ordinary(t)&&(writer(role(t.assignee))||role(t.assignee)==='model')
-const reviewBrief='[verify] Inspect the delivered files against the original constraints. Reuse valid evidence and run the smallest independent wish_test that could disprove the result. Report concrete gaps or the checks passed, with deliverable paths. No edits or Desktop acceptance.'
+const reviewBrief='[verify] Inspect the delivered files against the original constraints. Reuse valid evidence and run the smallest independent wish_test that could disprove the result. Report concrete gaps or the checks passed, with deliverable paths. Write independent tests or reports only in your own directory. Leave the reviewed files unchanged. No Desktop acceptance.'
 function upstream(tasks,task){
  const byId=new Map(tasks.map(t=>[t.id,t]))
  const ids=new Set(task.dependencies)
@@ -243,7 +252,7 @@ export function scheduleReview(team,source){
  const reviewers=team.members.filter(m=>role(m.name)==='verify'&&m.status!=='removed'&&!m.stopping)
  const load=m=>tasks.filter(t=>open(t)&&t.assignee===m.name).length
  const reviewer=reviewers.sort((a,b)=>load(a)-load(b))[0]
- if(!reviewer)throw Error('Add a read-only verify member for independent review.')
+ if(!reviewer)throw Error('Add a separate verify member for independent review.')
  const now=Date.now()
  const gate={id:'t'+(team.taskSeq+1),status:'pending',attempt:0,assignee:reviewer.name,
   subject:formal?'DS · Review '+source.id:'DS · 独立交付审查',description:reviewBrief,
@@ -457,20 +466,27 @@ const readers=['read','read_image','grep','glob','ops_glob','ops_grep','ops_insp
 const rea=['inspect_model_artifact','inspect_android_package','inspect_apk_signature','inspect_managed_artifact','inspect_binary_layout'].map(k=>'mcp__rea__'+k)
 export function memberTools(r){
  return new Set([...coordination,...readers.filter(n=>n!=='read_image'||r==='build'||specialty(r)),
-  ...writer(r)?['write','edit','wish_exec']:[],...r==='rea'?rea:[],...assetRole(r)?['wish_asset']:[],
+  ...workspaceRole(r)?['write','edit','wish_exec']:[],...r==='rea'?rea:[],...assetRole(r)?['wish_asset']:[],
   ...r==='scout'?['github_search','github_inspect']:[],
-  ...writer(r)||r==='investigate'||r==='verify'||r==='rescue'?['wish_test','bash']:[]])
+  ...workspaceRole(r)||r==='rescue'?['wish_test','bash']:[]])
+}
+function grantedRoot(cwd,team,m,task){
+ const member=team.members.find(w=>w.name===m.name&&w.status!=='removed')
+ if(!member||!workspaceRole(m.role))throw Error('Missing workspace role')
+ if(task.kind==='review'&&m.role!=='verify')throw Error('Only verify can write review evidence')
+ if(!writer(m.role)&&member.writeRoot===undefined)return checkedPath(cwd,memberOutput(member,m))
+ return scopes(cwd,team.members).get(m.name)
 }
 // Do not turn a file grant or a task with exclusions into a directory grant.
 export function commandRoot(s,attempt){
  const m=teamMember(s),team=teamState(s,m),cwd=s.header.cwd
  const active=team?.tasks.filter(t=>t.assignee===m?.name&&['claimed','in_progress'].includes(t.status))
  const task=active?.[0]
- if(!attempt||active?.length!==1||task.reassigning||task.kind==='review'||task.attemptId!==attempt||team.halted||team.runtimeControl&&team.runtimeControl.status!=='running')
+ if(!attempt||active?.length!==1||task.reassigning||task.attemptId!==attempt||team.halted||team.runtimeControl&&team.runtimeControl.status!=='running')
   throw Error('No exclusive active assignment')
- const root=scopes(cwd,team.members).get(m.name)
+ const root=grantedRoot(cwd,team,m,task)
  if(!root||task.outOfScope?.length)throw Error('Use scoped file edits for this task scope with exclusions.')
- if(!task.inScope?.length)return root
+ if(contains(workArea,root)||!task.inScope?.length)return root
  const [path]=task.inScope
  if(task.inScope.length!==1||!['.','./'].includes(path)&&!path.endsWith('/'))
   throw Error('wish_exec needs a single directory scope ending in /. Use file edits for narrow scopes.')
@@ -489,10 +505,15 @@ export function memberAccess(s,name,args={},tests,callId){
   const cwd=s.header.cwd
   if(readers.includes(name))return canRead(cwd,null,name,args)
   if(name==='write'||name==='edit'){
-   const root=scopes(cwd,t.members).get(m.name)
+   const active=t.tasks.filter(x=>x.assignee===m.name&&['claimed','in_progress'].includes(x.status))
+   const task=active[0]
+   if(active.length!==1||task.reassigning||t.halted||t.runtimeControl&&t.runtimeControl.status!=='running')return false
+   const root=grantedRoot(cwd,t,m,task)
    if(!root||!canEdit(cwd,root==='.'?'':root,args))return false
-   const active=t.tasks.filter(x=>x.assignee===m.name&&!x.reassigning&&['claimed','in_progress'].includes(x.status))
-   return active.length===1&&taskPermits(cwd,active[0],checkedPath(cwd,args.file_path))
+   const path=checkedPath(cwd,args.file_path)
+   if(root==='.'&&contains(workArea,path))return false
+   // Review inScope identifies the source under examination, not a write grant.
+   return taskPermits(cwd,contains(workArea,root)?{outOfScope:task.outOfScope}:task,path)
   }
   if(rea.includes(name))return isAbsolute(args.path)&&Object.keys(args).every(k=>['path','detail'].includes(k))&&(!args.detail||args.detail==='summary')&&!!checkedPath(cwd,args.path)&&statSync(args.path).isFile()
   if(name==='bash'){

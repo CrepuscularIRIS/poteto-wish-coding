@@ -319,7 +319,8 @@ test('Workspace Write commands belong to active writers and never count as verif
  created({agent})
  assert.equal(events.at(-1).data.mode,'workspace-write')
  for(const role of ['build','develop','relief'])assert.ok(memberTools(role).has('wish_exec'))
- for(const role of ['verify','planner','investigate','scout','rescue','model'])assert.ok(!memberTools(role).has('wish_exec'))
+ for(const role of ['verify','planner','investigate','scout','recover'])assert.ok(memberTools(role).has('wish_exec'))
+ for(const role of ['rea','rescue','model','visual'])assert.ok(!memberTools(role).has('wish_exec'))
  const args={command:'pwd'}
  const run=()=>tool.execute(args,{agent})
  mode='read-only'
@@ -364,8 +365,51 @@ test('workspace command writes only its directory and uses the network while wis
  assert.equal(readFileSync(join(cwd,'download/a'),'utf8').trim(),'ok')
  assert.ok(!existsSync(join(cwd,'peer/no')))
  assert.equal(run(testCommand(cwd,'test ! -e /etc/resolv.conf && ! touch download/no')).status,0)
- assert.equal(run(workspaceCommand(cwd,'.','test ! -e .agent-teams/state && ! touch .agent-teams/no && touch local','nonce')).status,0)
+ mkdirSync(join(cwd,'.wish-work'))
+ assert.equal(run(workspaceCommand(cwd,'.','test ! -e .agent-teams/state && ! touch .agent-teams/no && ! touch .wish-work/no && touch local','nonce')).status,0)
+ assert.ok(!existsSync(join(cwd,'.wish-work/no')))
  assert.ok(existsSync(join(cwd,'local')))
  symlinkSync(join(cwd,'peer'),join(cwd,'alias'))
  assert.throws(()=>workspaceCommand(cwd,'alias','pwd','nonce'))
+})
+
+test('DS and Kimi have real workspace tools and can save independent work without owning the implementation',async t=>{
+ const {teamPlan,commandRoot,teamId,memberAccess}=await import('../lib/wish-teams.js')
+ const {teamPrompt}=await import('../lib/poteto.js')
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-role-'))
+ t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+ const lead={id:'lead',header:{cwd,agentPreset:'wish-teams'}}
+ const id=teamId(lead),dir=join(cwd,'.agent-teams',id)
+ mkdirSync(dir,{recursive:true})
+ const roster=['scout','planner','verify','recover','investigate']
+ const members=roster.map(name=>({name,role:'Do not use this text as a path'}))
+ const tasks=members.map(({name},n)=>({id:'t'+n,subject:'Check',assignee:name}))
+ const plan=teamPlan(lead,{plan:{members,tasks}}).plan
+ assert.equal(plan.tasks.length,tasks.length)
+ for(const member of plan.members)member.id=member.name
+ const save=()=>writeFileSync(join(dir,'team.json'),JSON.stringify({...plan,id,captainSessionId:lead.id}))
+ for(const task of plan.tasks){
+  const name=task.assignee
+  Object.assign(task,{status:'in_progress',attemptId:'one'})
+  if(name==='verify')task.kind='review'
+  save()
+  const s={id:name,header:{cwd,parentSession:lead.id},snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':'+name}}]}
+  const root=commandRoot(s,'one')
+  assert.equal(root,'.wish-work/'+id+'/'+name)
+  assert.ok(teamPrompt(s).includes(root))
+  for(const tool of ['write','edit'])assert.ok(memberAccess(s,tool,{file_path:root+'/check.py'}))
+  assert.ok(memberAccess(s,'wish_exec',{command:'pwd'}))
+  assert.ok(!memberAccess(s,'write',{file_path:root+'2/report.md'}))
+  assert.ok(!memberAccess(s,'edit',{file_path:'app/main.js'}))
+  assert.ok(!memberAccess(s,'bash',{command:'pwd'}))
+  task.status='completed'
+  save()
+  assert.ok(!memberAccess(s,'write',{file_path:root+'/check.py'}))
+ }
+ const make=(root,other='src')=>teamPlan(lead,{plan:{members:[{name:'planner',writeRoot:root},{name:'develop',writeRoot:other}],tasks:[{id:'a',subject:'Plan',assignee:'planner'}]}})
+ assert.equal(make('plans').plan.members[0].writeRoot,'plans')
+ assert.throws(()=>make('src/plans'),/disjoint/)
+ assert.throws(()=>make('.wish-work/x'))
+ assert.throws(()=>make('../outside'))
 })

@@ -195,3 +195,27 @@ test('Wish owns the team menu on create, reopen and preset changes without enabl
  assert.deepEqual(calls,[false,false,true,false])
  assert.match(rolePrompt('router'),/without waiting for a team request/)
 })
+
+test('handoff and evidence guidance follows the active work, never a different owner',async t=>{
+ const {teamPrompt}=await import('../lib/poteto.js')
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-handoff-'))
+ t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+ const id='wish-'+'b'.repeat(24),dir=join(cwd,'.agent-teams',id)
+ mkdirSync(dir,{recursive:true})
+ const session={id:'w',header:{cwd,parentSession:'c'},snapshotEvents:()=>[
+  {type:'subagent/descriptor',data:{label:'agent-teams:'+id+':build'}}]}
+ const task={assignee:'build',status:'claimed',attempt:2,subject:'排查 CPU 性能，核对运行轨迹'}
+ const save=()=>writeFileSync(join(dir,'team.json'),JSON.stringify({id,captainSessionId:'c',members:[{id:'w',name:'build',writeRoot:'src'}],tasks:[task]}))
+ save()
+ assert.match(teamPrompt(session),/last verified/)
+ assert.match(teamPrompt(session),/baseline/i)
+ assert.match(teamPrompt(session),/timeline/)
+ assert.doesNotMatch(teamPrompt(session),/ban and delete/)
+ task.assignee='build2'
+ save()
+ assert.doesNotMatch(teamPrompt(session),/timeline|100x faster|last verified handoff/)
+ assert.match(rolePrompt('planner'),/state has one owner/)
+ assert.match(rolePrompt('verify'),/counterexample/)
+ assert.match(rolePrompt('router'),/Serialize shared writes/)
+})

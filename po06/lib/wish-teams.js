@@ -5,7 +5,7 @@ import {homedir} from 'node:os'
 import {join,isAbsolute,dirname} from 'node:path'
 import {canRead,canEdit,checkedPath,contains,projectRoot} from './wish-scope.js'
 
-const routes={build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'deepseek-v4.1-flash',scout:'deepseek-v4.1-flash',verify:'deepseek-v4.1-flash',investigate:'deepseek-v4.1-flash',recover:'deepseek-v4.1-flash',visual:'MiniMax-M4',model:'MiniMax-M4'}
+const routes={planner:'k3.1-pro',build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'deepseek-v4.1-flash',scout:'deepseek-v4.1-flash',verify:'deepseek-v4.1-flash',investigate:'deepseek-v4.1-flash',recover:'deepseek-v4.1-flash',visual:'MiniMax-M4',model:'MiniMax-M4'}
 export const teamLimit=30
 export const memberNaming='Use '+Object.keys(routes).join(', ')+' with optional numeric suffixes (investigate1, investigate2). Put the topic in role.'
 const writer=r=>r==='build'||r==='develop'
@@ -17,10 +17,11 @@ export function teamId(session){
  const changes=events(session).filter(e=>e.type==='goal/change')
  const goal=changes.at(-1)?.data.goal
  const id=g=>'wish-'+hash([session.id,g?.id,g?.revision])
- // Reattach after a lifecycle change only. New objectives never inherit evidence.
+ // AgentTeams keeps one board per captain through edits. Keep its ownership
+ // checks attached too. A changed objective still needs fresh evidence.
  for(let i=changes.length-1;i>0;i--){
   const current=changes[i].data,prior=changes[i-1].data.goal
-  if(!['block','pause','resume','unblock'].includes(current.operation)||!goal?.objective||prior?.id!==goal.id||prior.objective!==goal.objective)break
+  if(!['block','pause','resume','unblock','edit'].includes(current.operation)||!goal?.id||prior?.id!==goal.id||current.goal?.id!==goal.id)break
   if(lstatSync(safeRoot(session.header.cwd,id(current.goal)),{throwIfNoEntry:false}))return id(current.goal)
   if(lstatSync(safeRoot(session.header.cwd,id(prior)),{throwIfNoEntry:false}))return id(prior)
  }
@@ -79,10 +80,11 @@ function scopes(cwd,members){
  members=members.filter(m=>m.status!=='removed')
  const roots=new Map()
  if(members.length>teamLimit)throw Error('Up to '+teamLimit+' members per team. Assign additional tasks to existing members.')
- let assets=0
+ let assets=0,planners=0
  for(const m of members){
   const r=role(m.name)
   if(!Object.hasOwn(routes,r)||!/^([a-z]+)\d*$/.test(m.name))throw Error(memberNaming)
+  if(r==='planner'&&++planners>1)throw Error('Use one Kimi planner and reuse it for later decisions')
   if(specialty(r)&&++assets>1)throw Error('Use only one M4 specialist')
   if(!writer(r)){
    if(m.writeRoot!==undefined)throw Error('This role is read-only for project files')
@@ -114,7 +116,7 @@ export function validateTeam(root,team){
  safeRoot(cwd,team.id)
  scopes(cwd,team.members)
  for(const task of team.tasks||[]){
-  if(['pending','claimed','in_progress'].includes(task.status)&&!task.reassigning)assignment(cwd,team.members,task)
+  if(['pending','claimed','in_progress'].includes(task.status))assignment(cwd,team.members,task)
  }
  for(const m of team.members){
   if(m.status==='removed')continue
@@ -154,6 +156,7 @@ export function teamArguments(s,tool,args){
   if(!assignee||assignee==='captain')throw Error('Assign one named worker')
   const team=teamState(s)
   const task=tool==='agent_teams_create_task'?args:team?.tasks.find(t=>t.id===args.task_id)
+  if(tool==='agent_teams_reassign_task'&&!task)throw Error('No matching task on this Goal board. Read agent_teams_status before reassigning.')
   if(task&&team)assignment(s.header.cwd,team.members,{...task,assignee})
  }
  if(tool==='agent_teams_remove_member'){
@@ -168,10 +171,11 @@ function planApproval(s){
  const user=events(s).findLast(e=>e.type==='user/message'&&e.data?.source?.kind==='user')
  const content=user?.data.content
  const text=(Array.isArray(content)?content.filter(x=>x.type==='text').map(x=>x.text).join(' '):String(content||'')).trim()
+ const intent=text.replace(/(?:不用|不要|无需|不必)(?:再)?(?:等我(?:确认|批准|审核)?|问我|我(?:审批|确认|批准))|(?:do not|don't) wait for (?:my )?approval/gi,'')
  const hold=/等(?:待)?我(?:先|的|同意|审核|批准|确认|审阅|看|说|回复|决定|通过)|由我(?:批准|确认|审核)|先.{0,6}(?:给我看|让我看|发我|展示|讨论|列|出).{0,8}(?:计划|方案)|先(?:给我|做|写|提供|制定|看)(?:一个|下|一下)?(?:计划|方案)|只.{0,4}(?:计划|方案)|(?:批准|确认|同意|审阅|审核)后再|暂不(?:执行|动手|开始|修改|实施)|不要(?:执行|动手|开始|改动|修改)|先别|先问我再/
  const review=/plan only|before (?:you )?(?:start|implement|execute)|wait for (?:my )?(?:approval|confirmation)|(?:do not|don't) (?:start|implement|execute)|(?:show|send) me (?:the |a )?plan/i
- if(!text||hold.test(text)||review.test(text))return 'required'
- if(/[?？]$/.test(text)&&!/(?:请|帮我|执行|修复|实现|please|implement|fix)/i.test(text))return 'required'
+ if(!text||hold.test(intent)||review.test(intent))return 'required'
+ if(/[?？]$/.test(text)&&!/(?:请|帮我|执行|修复|实现|继续开发|直接做|开发并|搭建|please|implement|fix)/i.test(text))return 'required'
  return 'automatic'
 }
 // Seed plans only support ordinary tasks. Cover a batch once, including indirect
@@ -368,9 +372,27 @@ function covered(failure,tasks,repairs){
    tasks.filter(t=>t.reviewedTaskId===failure.reviewedTaskId&&t.findings?.some(x=>x.id===f.id&&x.file===f.file)).length===1)||
   (!failure.reviewedTaskId&&tasks.filter(t=>t.findings?.some(x=>x.id===f.id)).length===1))))
 }
+// Scheduler recovery is restricted to an attached, active native Goal. A
+// cleared Goal, manual pause, returned draft or halted team must stay stopped.
+export function automaticTeam(team,captain){
+ if(!team||team.halted||team.escalated||team.phase==='staged'||team.runtimeControl?.status!=='running'||
+    !teamSession(captain?.session)||team.captainSessionId!==captain.id||team.tasks.some(t=>t.reassigning))return false
+ const goal=events(captain.session).findLast(e=>e.type==='goal/change')?.data.goal
+ return !!goal?.id&&goal.phase==='active'&&team.id===teamId(captain.session)
+}
+export function retryIdle(team,captain,member,owned){
+ if(!owned?.attemptId||owned.attempt!==1||!['claimed','in_progress'].includes(owned.status)||
+    !automaticTeam(team,captain))return false
+ const end=events(member.session).findLast(e=>e.type==='turn/start'||e.type==='turn/end')
+ return end?.type==='turn/end'&&end.data?.reason?.kind==='completed'
+}
+
 export function closeTeam(s){
  const team=teamState(s)
  if(!team?.tasks?.length||team.phase==='staged')return 'No running team with evidence for this Goal revision.'
+ const edit=events(s).findLast(e=>e.type==='goal/change'&&['edit','create','clear'].includes(e.data?.operation))
+ if(edit?.data.operation==='edit'&&(!edit.time||!team.tasks.some(t=>evidenced(t)&&t.createdAt>=edit.time)))
+  return 'Add and finish a task for the revised Goal before acceptance. Old evidence alone cannot close it.'
  if(team.members.some(m=>m.status==='working'))return 'Wait for active workers to settle.'
  if(team.halted)return 'Team halted. Await an explicit resume.'
  if(team.tasks.some(t=>t.kind==='review'&&t.status==='completed'&&t.verdict!=='pass'))return 'Independent review has no passing verdict.'

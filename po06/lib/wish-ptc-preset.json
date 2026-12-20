@@ -1,7 +1,7 @@
 {
   "id": "wish-teams",
   "name": "Wish Teams",
-  "description": "Kimi 协调，GLM 与 DS 并行开发。DS 补全需求、调查与审查，M4 按需建模，Codex 终验。",
+  "description": "GLM 主持与交付，DS 细化和并行开发，Kimi 规划复杂依赖，M4 建模与视觉打磨，Codex 终验。",
   "order": 7,
   "plugins": [
     {

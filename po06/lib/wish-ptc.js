@@ -170,7 +170,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    const permit=retired(s)?[]:m?memberTools(m.role):captainTools
    const lift=visible&&tools.restrict({allow:[...permit].filter(name=>visible.has(name))})
    selected.set(agent,{model:agent.model.current(),lift})
-   if(teamSession(s)&&!s.requestHeader?.())agent.model.select({provider:'litellm',model:'k3.1-pro',...config.models?.router})
+   if(teamSession(s)&&!s.requestHeader?.())agent.model.select({provider:'litellm',model:'glm-5.4[1m]',reasoningEffort:'medium',...config.models?.router})
   }
   scope.on('agent/created',({agent})=>{
    const s=agent.session

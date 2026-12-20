@@ -1,6 +1,6 @@
 # Poteto 许愿方法索引
 
-对应 [Leo 的清单](https://x.com/double_burger_2/status/2127323678656618631)，共 22 条编号及两条补充。[运行时原文库](../po06/lib/poteto.json) 保留英文短摘、链接、适用条件与角色。Kimi 按工作类型选用，内部措辞不直接展示给用户。
+对应 [Leo 的清单](https://x.com/double_burger_2/status/2127323678656618631)，共 22 条编号及两条补充。[运行时原文库](../po06/lib/poteto.json) 保留英文短摘、链接、适用条件与角色。GLM 队长 按工作类型选用，内部措辞不直接展示给用户。
 
 develop 沿用 build 的执行规则和按需选中的方法。investigate 和 verify 默认仅取第 17、18 条。第 19 条用于复现和纠偏。每条的 steps 是为当前插件编写的操作要求，quote 保留英文短摘。
 
@@ -32,3 +32,21 @@ develop 沿用 build 的执行规则和按需选中的方法。investigate 和 v
 | 20 | 重复问题变硬检查 | build | [Prove each check fails on a real past mistake.](https://github.com/cursor/plugins/blob/8b41f6814e682e6c9614ab8537724a0dc72bdc3a/harness/pstack/claude-code/skills/correct/SKILL.md#L3) |
 | 21 | 清理无效注释 | build / comments | [ban and delete most if not all code comments!](https://x.com/poteto/status/2110149626133438732) |
 | 22 | 去套话、允许异议（相关） | router | [Cut a sentence that could appear unchanged in another project's docs.](https://github.com/cursor/plugins/blob/8b41f6814e682e6c9614ab8537724a0dc72bdc3a/harness/pstack/claude-code/skills/unslop/SKILL.md#L34) |
+
+## 对照官方 Poteto Mode 的 22 个流程
+
+上面的 24 条是提示片段。以下对照 [pstack 入口](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/SKILL.md)、[任务流程](https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode/playbooks)和 [Worker 规则](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md)记录当前覆盖范围。这里只移植了部分决策与验证规则，没有安装 Cursor 的命令或整套 Skills。
+
+| 官方流程 | Wish Teams 的处理和缺口 |
+|---|---|
+| Investigation、Bug fix | DS 复现和区分不同根因，GLM 修复，DS 独立核对。界面操作留给 Desktop，修复前的真实界面复现需要已有证据。 |
+| Runtime forensics、Trace forensics | 轨迹任务按事件归因并标出缺测时段。没有常驻采样器。 |
+| Perf issue、Hillclimb | 同一负载比较基线、性能和正确性。未启用自主多轮搜索。 |
+| Feature、Refactoring | 先定数据归属与接口，用测试保留可观察行为。无关重构要有明确授权。 |
+| Prototype、Visual parity | 能用小实验判定的选择先跑原型。M4 按需打磨，界面终验交给 Desktop。没有通用像素回归平台。 |
+| Autonomous run、Multi-phase plan | 以可检查的结果收尾，按依赖分派，常规推进不等待用户。复杂依赖才请 planner，不引入另一个轮询器。 |
+| Session pickup、Pause safely | 按任务板和最新证据续接。尊重手动暂停，未实现自动保存全部外部进程现场。 |
+| Eval、Authoring a skill | 可指派普通验证任务，尚无专用盲评和技能生成流程。 |
+| Babysit、Shipping、Autopilot-full、Autopilot-stack、Worktree cleanup、Opening a PR | 不默认启用维护、合并、发布、外部发信或清理工作树。单独授权后再处理。 |
+
+[官方注释审查](https://github.com/cursor/plugins/blob/main/pstack/agents/comment-sicko.md)针对改动范围，保留许可、公共契约、不可控的外部限制等例外。未见测试文件一概豁免。DS 审查只指出冗余，不自行改文件。第 21 条的批量清理仍需用户指定。第 5、10、12 条的访谈措辞保留在索引里，日常无人值守的队长不挂载访谈。

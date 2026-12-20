@@ -123,19 +123,21 @@ test('historical prose is inert, active task cannot grant access outside the app
  for(const path of ['citadel/src/frozen/a','citadel/docs/a','citadel/src/../a','citadel/src/.env','citadel/src/secrets/private','citadel/src/id_rsa','citadel2/a','Game/a'])assert.ok(!can(path),path)
  const move=assignee=>teamArguments(s,'agent_teams_reassign_task',{task_id:'t4',assignee})
  assert.throws(()=>move('recover'),/build|develop/)
+ assert.throws(()=>validateTeam(join(cwd,'.agent-teams'),{...team,tasks:[{...task,status:'pending',reassigning:true,assignee:'recover'}]}),/build|develop/)
  assert.throws(()=>move('build2'),/writeRoot/)
  assert.throws(()=>teamArguments(s,'agent_teams_create_task',{kind:'implementation',assignee:'recover'}),/build|develop/)
  assert.throws(()=>teamArguments(s,'agent_teams_create_task',{kind:'implementation',assignee:'build3',inScope:['other/']}),/writeRoot/)
  assert.equal(move('build3').assignee,'build3')
 })
 
-test('Kimi starts authorized work even with legacy required. Explicit planning stays staged',()=>{
+test('Captain starts authorized work even with legacy required. Explicit planning stays staged',()=>{
  const approve=(text,kind='user',approval='required')=>teamPlan({...session,snapshotEvents:()=>[
   {type:'user/message',data:{source:{kind},content:[{type:'text',text}]}},
   {type:'user/message',data:{source:{kind:'goal'},content:'continue'}}
  ]},{...plan(),approval}).approval
  assert.equal(approve('请修复并验证'), 'automatic')
  assert.equal(approve('继续执行'), 'automatic')
+ assert.equal(approve('不用等我批准，直接修复'), 'automatic')
  assert.equal(approve('先给我方案，等我批准','user','automatic'),'required')
  assert.equal(approve('Wait for my approval','user','automatic'),'required')
  assert.equal(approve('继续执行','plugin:other','automatic'),'required')
@@ -172,8 +174,11 @@ test('resume reuses the existing board, repairs need full coverage and independe
  save({output:'BLOCKED by environment'})
  assert.match(closeTeam(s),/Resolve open/)
  change('edit','active','different')
- assert.notEqual(teamId(s),id)
- assert.ok(closeTeam(s))
+ assert.equal(teamId(s),id)
+ assert.match(closeTeam(s),/revised Goal/)
+ changes.at(-1).time=4
+ save({createdAt:4,updatedAt:5},{createdAt:6,updatedAt:7})
+ assert.equal(closeTeam(s),undefined)
 })
 
 test('Desktop panel tracks real receipts separately from the worker verdict',async t=>{
@@ -383,4 +388,29 @@ test('same finding id on two branches requires the right repair and an independe
  assert.equal(check(),undefined)
  for(const delta of [{reviewedAttempt:0},{reviewedArtifacts:[]},{assignee:'build'},{reviewedTaskId:'fixa'},{commandsRun:[]}])
   assert.match(check(delta),/failed tasks failb/)
+})
+
+test('only one read-only Kimi planner is allowed alongside ordinary workers',async()=>{
+ const {memberTools}=await import('../lib/wish-teams.js')
+ const p=plan()
+ p.plan.members.push({name:'planner'})
+ assert.equal(teamPlan(session,p).plan.members.at(-1).model,'k3.1-pro')
+ for(const name of ['write','edit','bash','wish_asset'])assert.equal(memberTools('planner').has(name),false)
+ p.plan.members.push({name:'planner2'})
+ assert.throws(()=>teamPlan(session,p),/one Kimi/)
+})
+
+test('revive only a parked first attempt attached to an active Goal',async()=>{
+ const {retryIdle}=await import('../lib/wish-teams.js')
+ const goal={id:'one',phase:'active',revision:1}
+ const s={...session,id:'paused-test',snapshotEvents:()=>[{type:'goal/change',data:{goal}}]}
+ const team={id:teamId(s),phase:'running',tasks:[],runtimeControl:{status:'running'},captainSessionId:s.id}
+ const idle=(patch={},kind='completed',attempt=1)=>retryIdle({...team,...patch},{id:s.id,session:s},
+  {session:{snapshotEvents:()=>[{type:'turn/end',data:{reason:{kind}}}]}},{status:'claimed',attemptId:'a',attempt})
+ assert.ok(idle())
+ for(const patch of [{phase:'staged'},{runtimeControl:{status:'paused'}},{halted:true},{escalated:true},{tasks:[{reassigning:true}]},{id:'different'}])assert.equal(idle(patch),false)
+ assert.equal(idle({},'error'),false)
+ assert.equal(idle({},'completed',2),false)
+ goal.phase='cleared'
+ assert.equal(idle(),false)
 })

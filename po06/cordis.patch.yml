@@ -7,7 +7,7 @@
         legacyPTC: false
         wishTeams:
           models:
-            router: { provider: litellm, model: k3.1-pro, reasoningEffort: medium }
+            router: { provider: litellm, model: "glm-5.4[1m]", reasoningEffort: medium }
 - id: agent-preset-registry
   config:
     default: wish-teams

@@ -9,7 +9,7 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam,scheduleReview,captainCanWait,reviewSlot} from './wish-teams.js';\n":''
+ const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam,scheduleReview,captainCanWait,reviewSlot,automaticTeam,retryIdle} from './wish-teams.js';\n":''
  writeFileSync(path,(src.startsWith(imports)?'':imports)+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
@@ -77,7 +77,7 @@ function WishReviewStrip(team){
  const h=react_jsx_runtime.jsx
  const review=team.wishReview
  const labels={running:'验收中',findings:'需修复',incomplete:'证据不足',unavailable:'验收中断',previous:'上次验收 · 任务已更新','no-findings':'验收通过'}
- const mode=team.phase==='staged'?'Kimi · 等待计划审批':team.halted?'Kimi · 团队已停止':'Kimi · 自主推进'
+ const mode=team.phase==='staged'?'队长 · 等待计划审批':team.halted?'队长 · 团队已停止':'队长 · 自主推进'
  const tone=review?.status==='no-findings'?'#3bb77a':['findings','unavailable','incomplete'].includes(review?.status)?'#e3a241':'#699cf2'
  const detail=[review?.model,review?.effort,review?.surface==='code'?'代码验收':review?.surface,
    review?.commands!=null?review.commands+' 条成功命令':''].filter(Boolean).join(' · ')
@@ -136,8 +136,6 @@ patch('mailbox',"if (latest?.status === 'completed' && reports.some",`if (latest
                             if (latest?.status === 'completed' && reports.some`)
 patch('members','when you complete a task or hit a blocker.', 'only for actionable blockers. After a successful update_task finish without a second report.')
 patch('members','Then report once as described below and become idle.', 'On success become idle immediately.')
-patch('scheduler','Then send_message to captain with source_task_id and source_attempt_id and become idle.',
- 'After success become idle immediately. Send a captain message with source_task_id and source_attempt_id only for actionable blockers.')
 patch('index','Handle reports/user work, then yield when waiting is all that remains: reports wake you automatically.',
  'Yield while workers run. Routine progress stays on the board. On final settlement read the result and close the whole Goal once.')
 
@@ -155,3 +153,53 @@ patch('quality-gates','// A drifted gate without a sound covering verdict',
             continue;
         }
         // A drifted gate without a sound covering verdict`)
+
+// A rejected owner must fail before the first durable handoff write, including
+// reassignments initiated from the panel, not only those from the captain.
+for(const indent of [16,12]){
+ const line=' '.repeat(indent)+'invalidateTaskAttempt(task, target, true);'
+ patch('tools','\n'+line,'\n'+' '.repeat(indent)+'validateTeam(stateRoot, { ...fresh, tasks: [{ ...task, assignee: target, status: "pending" }] });\n'+line)
+}
+// Only the attached captain of a running Wish Goal can recover after a host
+// restart. Native resume preserves mailboxes, member histories and attempts.
+patch('tools','const switchModels = ({ workspace, teamId, captain, expectedRevision, captainModel, members, signal }) =>',
+ `const restoreWish = async captain => {
+        if (!teamSession(captain?.session)) return;
+        const workspace = workspaceOf(captain);
+        const team = await findTeamByCaptain(stateRootOf(workspace, config), captain.id);
+        if (!team || !effectiveRuntimeControl(team).ownerRestarted || !automaticTeam(team,captain)) return;
+        await resumeTeam({workspace,teamId:team.id,captain,expectedRevision:team.runtimeControl.revision,
+            requestId:'wish-restart-'+PROCESS_RUNTIME_OWNER_ID+'-'+team.id,reason:'Continue the active Wish Goal after restart'});
+    };
+    const onRestore = captain => void restoreWish(captain).catch(error => ctx.logger.warn('Wish restart recovery: '+error.message));
+    // Let native idle handling settle first. Clear just the exact parked
+    // first attempt, then let the upstream scheduler own all dispatch.
+    const recoverMember = async (agent,member,turn) => {
+        const workspace=workspaceOf(agent), stateRoot=stateRootOf(workspace,config);
+        const captain=ctx.agents.get(agent.session.header.parentSession);
+        const retry=await withTeamLock(teamLockKey(stateRoot,member.id),async()=>{
+            const team=await readTeam(stateRoot,member.id);
+            const owner=team?.members.find(m=>m.id===agent.id && m.name===member.name);
+            if(!owner || owner.stopping || owner.status!=='idle' || agent.status!=='idle')return false;
+            const owned=team.tasks.find(t=>t.assignee===member.name && ['claimed','in_progress'].includes(t.status));
+            if(!retryIdle(team,captain,agent,owned) ||
+                agent.session.snapshotEvents().findLast(e=>e.type==='turn/end')?.seq!==turn)return false;
+            scheduler.clearParkedAttempt(agent.id);
+            return true;
+        });
+        if(retry)await scheduler.kickMember(workspace,member.id,member.name,captain);
+    };
+    ctx.on('agent/status', ({agent,status}) => {
+        if(status==='running')onRestore(agent);
+        const member=status==='idle' && teamMember(agent.session);
+        if(member){
+            const turn=agent.session.snapshotEvents().findLast(e=>e.type==='turn/end')?.seq;
+            if(turn!=null)setTimeout(()=>void recoverMember(agent,member,turn).catch(error=>ctx.logger.warn('Wish continuation: '+error.message)),100);
+        }
+    });
+    ctx.on('session/event', (session,event) => {
+        if(event.type==='goal/change' && event.data?.operation==='resume')queueMicrotask(()=>onRestore(ctx.agents.get(session.id)));
+    });
+    const switchModels = ({ workspace, teamId, captain, expectedRevision, captainModel, members, signal }) =>`)
+patch('runtime-control','The user explicitly resumed team','Continuing team')
+patch('index','Plan the entire DAG while staged,','Plan dependencies before execution,')

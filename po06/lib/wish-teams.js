@@ -136,6 +136,17 @@ export function validateTeam(root,team){
  }
 }
 export function teamArguments(s,tool,args){
+ // Upstream accepts evidence_note only after termination. Preserve observations
+ // submitted together with an active member's own closing report.
+ if(tool==='agent_teams_update_task'&&['completed','failed'].includes(args.status)&&
+    args.attempt_id&&args.output?.trim()&&args.evidence_note?.trim()){
+  const m=teamMember(s)
+  const task=m&&teamState(s,m)?.tasks.find(t=>t.id===args.task_id&&t.assignee===m.name&&t.attemptId===args.attempt_id)
+  if(task?.status==='in_progress'){
+   const {evidence_note,...update}=args
+   return {...update,output:args.output+'\n'+evidence_note}
+  }
+ }
  if(tool==='agent_teams_create'){
   const result=teamPlan(s,args)
   if(result.approval==='automatic'&&result.plan.tasks.some(delivery)&&
@@ -565,5 +576,5 @@ export function completionProblem(session,args,proof){
  }
  const missing=member.role==='investigate'?!current?.observed:
   (member.role==='verify'||!!current)&&current?.state!=='ready'
- if(missing)return 'Run wish_test for this attempt and resolve failed checks, or report failure.'
+ if(missing)return 'Run wish_test once on actual files or behavior under /project with relative paths. No Git probes. Resolve failed checks or report failure. Keep output short and link the saved report.'
 }

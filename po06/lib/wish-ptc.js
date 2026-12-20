@@ -3,7 +3,7 @@ import {commandProblem} from './dsh-command-safety.js'
 import {createHash,randomUUID} from 'node:crypto'
 import {statSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {armTestScope,checkedPath,hostCommand,projectRoot,testCommand,workspaceCommand,testOutcome} from './wish-scope.js'
+import {armTestScope,checkedPath,checkLocationProblem,hostCommand,projectRoot,testCommand,workspaceCommand,testOutcome} from './wish-scope.js'
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
@@ -308,7 +308,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    display(s)
    return record
   }
-  register('wish_exec','工作区执行','Run an assigned command using the current worker policy. Full Access runs in the host project, Workspace Write in /project. Respect ownership. Use wish_test for separate verification.',
+  register('wish_exec','工作区执行','Build or install in scope. Full Access uses the host project, Workspace Write uses /project. Bash -eo pipefail stops on no match or a broken pipe. Use ops_glob, ops_grep and ops_inspect_local_file for discovery. After wish_exec run wish_test before completion.',
    schema({command:field('Project command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
     const host=fullWorker(exec.agent)
@@ -324,11 +324,13 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     pendingProof(s,task)
     flights.add(s.id)
     try{
-     if(host)return await executeBounded(s,task,exec,id=>hostCommand(args.command,id),'Full Access project command',true)
-     return await executeBounded(s,task,exec,id=>workspaceCommand(s.header.cwd,root,args.command,id),'Workspace command')
+     if(host)return await executeBounded(s,task,exec,id=>hostCommand(args.command,id),args.command,'host')
+     return await executeBounded(s,task,exec,id=>workspaceCommand(s.header.cwd,root,args.command,id),args.command,'workspace')
     }finally{flights.delete(s.id)}
    })
-  async function executeBounded(s,task,exec,prepare,description,host=false){
+  async function executeBounded(s,task,exec,prepare,raw,kind){
+   const host=kind==='host'
+   const description=host?'Full Access project command':kind==='test'?'Isolated team check':'Workspace command'
    const id='wish-test-'+randomUUID(),command=prepare(id)
    tests.set(id,{childId:s.id,command,attempt:task.attemptId,host})
    const calls=[{id,name:'bash',arguments:JSON.stringify({command,description,timeoutMs:90000})}]
@@ -337,10 +339,10 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(!host)disarm=armTestScope(id)
     const batch=await scope.tools.execute({calls,agent:exec.agent,signal:exec.signal,toolSet:exec.toolSet})
     if(exec.signal?.aborted||activeTask(s)?.attemptId!==task.attemptId)return {state:'cancelled'}
-    return testOutcome(batch.results?.[0]?.result,id)
+    return testOutcome(batch.results?.[0]?.result,id,raw,kind==='test'?'test':'workspace')
    }finally{disarm?.();tests.delete(id)}
   }
-  register('wish_test','隔离测试','Run a bounded check inside read-only /project. Private /tmp. No network or direct shell.',
+  register('wish_test','隔离测试','Verify deliverables using relative paths inside read-only /project. No host paths, root .git, network or direct shell. Each executed failure must pass on rerun of that same command. Never use for discovery.',
    schema({command:field('Test command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
     if(!task?.attemptId)return {state:'cancelled'}
@@ -348,6 +350,8 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Test slot occupied. Wait for the running check.'}
     const root=projectRoot(s.header.cwd),check=key(root,args.command.trim())
     const record=pendingProof(s,task)
+    const invalid=checkLocationProblem(root,args.command)
+    if(invalid)return {state:'rejected',observed:false,text:invalid}
     const previous=checks.get(check)
     let release
     const done=new Promise(resolve=>{release=resolve})
@@ -356,7 +360,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     try{
      if(previous)await previous
      if(stale())return {state:'cancelled'}
-     const result=await executeBounded(s,task,exec,id=>testCommand(root,args.command,id),'Isolated team check')
+     const result=await executeBounded(s,task,exec,id=>testCommand(root,args.command,id),args.command,'test')
      if(result.state==='cancelled'||proof.get(s)!==record)return {state:'cancelled'}
      record.checks=(record.checks||0)+1
      Object.assign(record,{state:result.state,observed:result.observed})

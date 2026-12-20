@@ -173,7 +173,20 @@ function withReceipt(run,receipt){
  return '/bin/bash --noprofile --norc -c '+quote('set -o pipefail; '+run+' 2>&1 | /usr/bin/tail -c 12000; rc=$?; printf "\\n%s:%s\\n" '+quote(receipt)+' "$rc"; exit "$rc"')
 }
 
-export function testOutcome(result,id){
+// Reject known namespace mistakes before starting any process. A failed test
+// that actually ran must still be rerun; never infer success from stderr.
+export function checkLocationProblem(cwd,command){
+ const commands=command.split(/[;&|\n]/).map(s=>s.trim())
+ for(const line of commands){
+  const match=line.match(/^(?:cd|git\s+-C|ls|stat|cat|find|test\s+-[defrs])\s+(?:-[a-zA-Z]+\s+)*["']?([^"'\s]+)/)
+  if(match&&contains(cwd,match[1]))
+   return 'Not run. The host workspace is mounted at /project. Use a project-relative source path. Verify behavior here, not Git metadata.'
+  if(/^git\s+-C\s+["']?\/project\/?["']?\s+(?:rev-parse|status|branch|log|diff|show|ls-files)\b/.test(line))
+   return 'Not run. Root Git metadata is masked inside /project. Use an authorized workspace command for Git discovery. Verify the actual files or behavior with wish_test.'
+ }
+}
+
+export function testOutcome(result,id,command='',kind='test'){
  const raw=result?.content?.map(x=>x.text||'').join('\n')||''
  const parts=raw.trimEnd().split('\n')
  const marker=parts.findLastIndex(x=>x.startsWith(id+':'))
@@ -182,5 +195,13 @@ export function testOutcome(result,id){
  const incomplete=!Number.isInteger(code)||/still running after|moved to background job/i.test(raw)||code===0&&/exit code: [1-9]/i.test(raw)
  const passed=!incomplete&&code===0&&!result?.isError
  const observed=passed||!incomplete&&code>0&&code<124&&!/bwrap:|Permission denied|not found|failed to (?:connect|start)|unit .*already exists/i.test(raw)
- return {state:passed?'ready':'failed',observed,...code===124&&{timedOut:true},text:observed?text:'Incomplete or restricted test. Do not claim success. '+text}
+ const outcome={state:passed?'ready':'failed',observed,...Number.isInteger(code)&&{exitCode:code},...code===124&&{timedOut:true},text}
+ if(incomplete)outcome.text='No reliable foreground receipt. Do not claim success. '+text
+ else if(!passed&&kind==='workspace'){
+  if(code===141)outcome.recovery='SIGPIPE under pipefail. Use a bounded read tool or sed -n instead of piping to head.'
+  else if(code===1&&/\b(?:grep|rg)\b/.test(command))outcome.recovery='A search can exit 1 on no match. Inspect the failing step. Prefer ops_grep for optional searches.'
+  else if(code===128&&/\bgit\b/.test(command))outcome.recovery='Check the Git error and actual repository directory before retrying. The workspace may contain several repositories.'
+  else if(code===2)outcome.recovery='Check paths, shell syntax and arguments. Keep independent optional probes separate.'
+ }else if(!observed)outcome.text='Incomplete or restricted test. Do not claim success. '+text
+ return outcome
 }

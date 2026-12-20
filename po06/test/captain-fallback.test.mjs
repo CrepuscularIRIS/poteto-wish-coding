@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {installWishTeams} from '../lib/wish-ptc.js'
-import {teamId} from '../lib/wish-teams.js'
+import {teamId,teamArguments} from '../lib/wish-teams.js'
 
 function fixture(t,enabled=true){
  const cwd=mkdtempSync(join(tmpdir(),'captain-integration-'))
@@ -135,7 +135,25 @@ test('workers inherit a live full-access captain, run on the host and keep isola
  assert.match(guard({agent,name:'wish_exec',arguments:{command:'reboot'}}),/DSH safety/)
  assert.ok(guard({agent,name:'bash',arguments:{command:'pwd'}}))
  assert.ok(guard({agent,name:'edit',arguments:{file_path:'peer/file'}}))
- assert.equal((await tools.get('wish_test').execute({command:'node --test'},{agent})).state,'ready')
+ const verify=command=>tools.get('wish_test').execute({command},{agent})
+ const update={attempt_id:'one',task_id:'t1',status:'completed',output:'checked'}
+ const finish=()=>guard({agent,name:'agent_teams_update_task',arguments:update})
+ const hostPath=await verify('pwd; git -C '+cwd+'/src rev-parse HEAD')
+ assert.equal(hostPath.state,'rejected')
+ assert.match(hostPath.text,/\/project/)
+ const gitRoot=await verify('ls /project | head -20; git -C /project rev-parse --show-toplevel 2>&1 | head -2')
+ assert.equal(gitRoot.state,'rejected')
+ assert.match(gitRoot.text,/Git/)
+ assert.equal(executions,2)
+ assert.match(finish(),/wish_test/)
+ assert.equal((await verify('node --test')).state,'ready')
+ assert.equal(finish(),undefined)
+ const withNote={...update,evidence_note:'separate observation'}
+ assert.deepEqual(teamArguments(agent.session,'agent_teams_update_task',withNote),{...update,output:'checked\nseparate observation'})
+ assert.equal(teamArguments(agent.session,'agent_teams_update_task',{...withNote,attempt_id:'old'}).evidence_note,withNote.evidence_note)
+ task.status='completed';f.persist()
+ assert.equal(teamArguments(agent.session,'agent_teams_update_task',withNote).evidence_note,withNote.evidence_note)
+ task.status='in_progress';f.persist()
  f.team.halted=true;f.persist()
  assert.ok((await run('pwd')).error)
  f.team.halted=false;f.persist()
@@ -143,4 +161,20 @@ test('workers inherit a live full-access captain, run on the host and keep isola
  assert.ok((await run('pwd')).error)
  assert.equal(child('build3').mode(),'workspace-write')
  assert.equal(executions,3)
+})
+
+test('command diagnostics keep genuine failures and never reinterpret pipeline errors as success',async()=>{
+ const {testOutcome,checkLocationProblem}=await import('../lib/wish-scope.js')
+ for(const [code,command,hint] of [[1,'grep text file',/no match/],[141,'find . | head',/SIGPIPE/],[128,'git status',/repository/]]){
+  const result=testOutcome({isError:true,content:[{text:'partial output\nnonce:'+code+'\n'}]},'nonce',command,'workspace')
+  assert.equal(result.state,'failed')
+  assert.equal(result.exitCode,code)
+  assert.match(result.recovery,hint)
+  assert.doesNotMatch(result.text,/restricted test/)
+ }
+ assert.equal(checkLocationProblem('/home/me/app','git -C /project/src rev-parse HEAD'),undefined)
+ assert.equal(checkLocationProblem('/home/me/app','node --test fixtures/git.test.js'),undefined)
+ assert.equal(checkLocationProblem('/home/me/app','grep /home/me/app2/ README'),undefined)
+ assert.equal(checkLocationProblem('/home/me/app','printf "%s" /home/me/app/inside'),undefined)
+ assert.match(checkLocationProblem('/home/me/app','cd "/home/me/app/src" && npm test'),/project/)
 })

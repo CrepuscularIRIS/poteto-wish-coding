@@ -9,7 +9,7 @@ function patch(file,from,to){
  const path=join(dir,'lib',file+'.js')
  const src=readFileSync(path,'utf8')
  if(src.split(from).length!==2)throw Error('Unexpected source '+file)
- const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam,scheduleReview,captainCanWait,reviewSlot,automaticTeam,retryIdle} from './wish-teams.js';\n":''
+ const imports=['tools','state','capabilities'].includes(file)?"import {teamSession,teamMember,teamArguments,validateTeam,scheduleReview,captainCanWait,reviewSlot,restartGoal,retryIdle} from './wish-teams.js';\n":''
  writeFileSync(path,(src.startsWith(imports)?'':imports)+src.replace(from,to))
 }
 for(const file of ['wish-scope.js','wish-teams.js'])copyFileSync(new URL('../lib/'+file,import.meta.url),join(dir,'lib',file))
@@ -163,15 +163,22 @@ for(const indent of [16,12]){
 // Only the attached captain of a running Wish Goal can recover after a host
 // restart. Native resume preserves mailboxes, member histories and attempts.
 patch('tools','const switchModels = ({ workspace, teamId, captain, expectedRevision, captainModel, members, signal }) =>',
- `const restoreWish = async captain => {
+ `const restoreWish = async (captain,userSeq) => {
         if (!teamSession(captain?.session)) return;
         const workspace = workspaceOf(captain);
         const team = await findTeamByCaptain(stateRootOf(workspace, config), captain.id);
-        if (!team || !effectiveRuntimeControl(team).ownerRestarted || !automaticTeam(team,captain)) return;
-        await resumeTeam({workspace,teamId:team.id,captain,expectedRevision:team.runtimeControl.revision,
+        if (!team || !effectiveRuntimeControl(team).ownerRestarted) return;
+        const goal=restartGoal(team,captain,userSeq);
+        if(!goal)return;
+        const result=await resumeTeam({workspace,teamId:team.id,captain,expectedRevision:team.runtimeControl.revision,
             requestId:'wish-restart-'+PROCESS_RUNTIME_OWNER_ID+'-'+team.id,reason:'Continue the active Wish Goal after restart'});
+        if(result.status!=='running' || goal.activation==='armed')return;
+        const fresh=await readTeam(stateRootOf(workspace,config),team.id);
+        const current=restartGoal(fresh,captain,userSeq);
+        if(current?.activation==='disarmed' && goal.id===current.id && goal.revision===current.revision)
+            captain.ctx.get('goals').resume(captain,{id:goal.id,revision:goal.revision});
     };
-    const onRestore = captain => void restoreWish(captain).catch(error => ctx.logger.warn('Wish restart recovery: '+error.message));
+    const onRestore = (captain,seq) => void restoreWish(captain,seq).catch(error => ctx.logger.warn('Wish restart recovery: '+error.message));
     // Let native idle handling settle first. Clear just the exact parked
     // first attempt, then let the upstream scheduler own all dispatch.
     const recoverMember = async (agent,member,turn) => {
@@ -198,6 +205,8 @@ patch('tools','const switchModels = ({ workspace, teamId, captain, expectedRevis
         }
     });
     ctx.on('session/event', (session,event) => {
+        if(event.type==='user/message' && event.data.source?.kind==='user' && teamSession(session))
+            queueMicrotask(()=>onRestore(ctx.agents.get(session.id),event.seq));
         if(event.type==='goal/change' && event.data?.operation==='resume')queueMicrotask(()=>onRestore(ctx.agents.get(session.id)));
     });
     const switchModels = ({ workspace, teamId, captain, expectedRevision, captainModel, members, signal }) =>`)

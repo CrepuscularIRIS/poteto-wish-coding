@@ -380,6 +380,22 @@ export function automaticTeam(team,captain){
  const goal=events(captain.session).findLast(e=>e.type==='goal/change')?.data.goal
  return !!goal?.id&&goal.phase==='active'&&team.id===teamId(captain.session)
 }
+// A restored DSH session keeps the Goal but intentionally drops its activation.
+// Only an actual human continuation or an already armed Goal may revive work.
+export function restartGoal(team,captain,userSeq){
+ if(!automaticTeam(team,captain))return
+ const s=captain.session,goal=captain.ctx?.get?.('goals')?.get(captain)
+ const history=events(s),latest=history.findLast(e=>e.type==='goal/change')?.data.goal
+ if(!goal||goal.id!==latest.id||goal.revision!==latest.revision||goal.phase!=='active'||
+    goal.roundsStarted>=goal.maxGoalRounds)return
+ if(goal.activation==='armed')return goal
+ const user=history.findLast(e=>e.type==='user/message'&&e.data.source?.kind==='user')
+ if(userSeq==null||user?.seq!==userSeq||planApproval(s)!=='automatic')return
+ const content=user.data.content
+ const text=(Array.isArray(content)?content.filter(b=>b.type==='text').map(b=>b.text).join(' '):String(content||'')).trim()
+ if(/暂停|停止|别继续|不要继续|不用继续|取消|先不|不再|别再|[?？]|\b(?:stop|pause|cancel|don't|not)\b/i.test(text))return
+ if(/^(?:请|帮我|那就|可以了[,， ]*|直接)?(?:继续|接着|恢复执行|恢复任务|接上次)|^(?:please )?(?:resume|continue|carry on|go ahead)\b/i.test(text))return goal
+}
 export function retryIdle(team,captain,member,owned){
  if(!owned?.attemptId||owned.attempt!==1||!['claimed','in_progress'].includes(owned.status)||
     !automaticTeam(team,captain))return false

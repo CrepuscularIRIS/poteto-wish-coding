@@ -414,3 +414,34 @@ test('revive only a parked first attempt attached to an active Goal',async()=>{
  goal.phase='cleared'
  assert.equal(idle(),false)
 })
+
+test('after a host restart only a current, authorized continuation can rearm a dormant Goal',async()=>{
+ const {restartGoal}=await import('../lib/wish-teams.js')
+ const saved={id:'restart',revision:4,phase:'active',maxGoalRounds:10}
+ const current={...saved,activation:'disarmed',roundsStarted:3}
+ const user={type:'user/message',seq:16,data:{source:{kind:'user'},content:'继续'}}
+ const s={...session,id:'restart-check',snapshotEvents:()=>[{type:'goal/change',data:{goal:saved}},user]}
+ const team={captainSessionId:s.id,id:teamId(s),runtimeControl:{status:'running'},tasks:[]}
+ const check=(seq=16)=>restartGoal(team,{id:s.id,session:s,ctx:{get:()=>({get:()=>current})}},seq)
+ assert.equal(check(),current)
+ assert.equal(check(15),undefined)
+ for(const content of ['继续吗？','继续之前先别动手','不要继续','继续，但等我批准','看看进度','Stop','继续执行后暂停']){
+  user.data.content=content
+  assert.equal(check(),undefined,content)
+ }
+ user.data.content='Continue the work'
+ user.data.source.kind='plugin'
+ assert.equal(check(),undefined)
+ user.data.source.kind='user'
+ assert.equal(check(),current)
+ current.revision=5
+ assert.equal(check(),undefined)
+ current.revision=4
+ current.roundsStarted=10
+ assert.equal(check(),undefined)
+ current.roundsStarted=4
+ current.activation='armed'
+ assert.equal(check(null),current)
+ team.runtimeControl.status='paused'
+ assert.equal(check(),undefined)
+})

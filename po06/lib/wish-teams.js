@@ -5,11 +5,12 @@ import {homedir} from 'node:os'
 import {join,isAbsolute,dirname} from 'node:path'
 import {canRead,canEdit,checkedPath,contains,projectRoot} from './wish-scope.js'
 
-const routes={planner:'k3.1-pro',build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'deepseek-v4.1-flash',scout:'deepseek-v4.1-flash',verify:'deepseek-v4.1-flash',investigate:'deepseek-v4.1-flash',recover:'deepseek-v4.1-flash',visual:'MiniMax-M4',model:'MiniMax-M4'}
+const routes={planner:'k3.1-pro',build:'glm-5.4[1m]',rea:'glm-5.4[1m]',develop:'deepseek-v4.1-flash',scout:'deepseek-v4.1-flash',verify:'deepseek-v4.1-flash',investigate:'deepseek-v4.1-flash',recover:'deepseek-v4.1-flash',visual:'MiniMax-M4',model:'MiniMax-M4',rescue:'MiniMax-M4',relief:'MiniMax-M4'}
 export const teamLimit=30
 export const memberNaming='Use '+Object.keys(routes).join(', ')+' with optional numeric suffixes (investigate1, investigate2). Put the topic in role.'
-const writer=r=>r==='build'||r==='develop'
-const specialty=r=>r==='visual'||r==='model'
+export const writer=r=>r==='build'||r==='develop'||r==='relief'
+const assetRole=r=>r==='visual'||r==='model'
+const specialty=r=>assetRole(r)||r==='rescue'||r==='relief'
 const role=name=>name?.replace(/[0-9]+$/,'')
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,24)
 const events=s=>s?.snapshotEvents?.()||[]
@@ -48,6 +49,7 @@ function safeRoot(cwd,id){
 function writeRoot(cwd,m){
  const legacy=!Object.hasOwn(m,'writeRoot')
  const value=legacy?m.role:m.writeRoot
+ if(role(m.name)==='relief'&&(legacy||!value||value==='.'||value==='./'))throw Error('M4 relief needs a dedicated writeRoot below the project root')
  if(value==='.')return '.'
  const invalid=()=>Error('Set writeRoot to one relative path, e.g. "citadel/". Keep the description in role.')
  if(typeof value!=='string'||!value.trim()||value!==value.trim()||isAbsolute(value)||
@@ -58,7 +60,7 @@ function within(root,path){return root==='.'||contains(root,path)}
 function assignment(cwd,members,task){
  const m=members.find(x=>x.name===task.assignee&&x.status!=='removed')
  if(!m||!writer(role(m.name))){
-  if(['implementation','repair'].includes(task.kind))throw Error('Assign implementation and repair to build or develop. Use recover for read-only diagnosis.')
+  if(['implementation','repair'].includes(task.kind))throw Error('Assign implementation and repair to build, develop or scoped relief. Use recover for read-only diagnosis.')
   return
  }
  const root=writeRoot(cwd,m)
@@ -94,7 +96,7 @@ function scopes(cwd,members){
   try{root=writeRoot(cwd,m)}catch(err){
    // Old, already-spawned members may have only a prose role. They have
    // no grant, but must not block unrelated writers or team recovery.
-   if(m.id&&!Object.hasOwn(m,'writeRoot'))continue
+   if(r!=='relief'&&m.id&&!Object.hasOwn(m,'writeRoot'))continue
    throw err
   }
   if([...roots.values()].some(path=>within(path,root)||within(root,path)))throw Error('Assign disjoint writer paths via writeRoot')
@@ -143,7 +145,7 @@ export function teamArguments(s,tool,args){
     if(Object.keys(op).some(k=>!['action','member_name','role','writeRoot'].includes(k)))throw Error('Change role or writeRoot only. Routes are fixed by member name.')
     if(Object.hasOwn(op,'writeRoot')){
      if(!writer(role(op.member_name)))throw Error('This role is read-only for project files')
-     return {...op,writeRoot:writeRoot(s.header.cwd,op)}
+     return {...op,writeRoot:writeRoot(s.header.cwd,{...op,name:op.member_name})}
     }
    }
    if((op.action==='add_task'||op.assignee!==undefined)&&!op.assignee?.trim())throw Error('Assign one named member')
@@ -295,6 +297,7 @@ export function teamPlan(s,args){
  const members=plan.members.map(m=>routedMember(s.header.cwd,m))
  scopes(s.header.cwd,members)
  if(plan.tasks.some(t=>!members.some(m=>m.name===t.assignee)))throw Error('Assign each task to one named member')
+ for(const task of plan.tasks)assignment(s.header.cwd,members,task)
  return {...args,name,approval:planApproval(s),plan:{...plan,members,tasks:seedReview(s.header.cwd,members,plan.tasks)}}
 }
 export function teamState(s,member){
@@ -454,9 +457,9 @@ const readers=['read','read_image','grep','glob','ops_glob','ops_grep','ops_insp
 const rea=['inspect_model_artifact','inspect_android_package','inspect_apk_signature','inspect_managed_artifact','inspect_binary_layout'].map(k=>'mcp__rea__'+k)
 export function memberTools(r){
  return new Set([...coordination,...readers.filter(n=>n!=='read_image'||r==='build'||specialty(r)),
-  ...writer(r)?['write','edit']:[],...r==='rea'?rea:[],...specialty(r)?['wish_asset']:[],
+  ...writer(r)?['write','edit']:[],...r==='rea'?rea:[],...assetRole(r)?['wish_asset']:[],
   ...r==='scout'?['github_search','github_inspect']:[],
-  ...writer(r)||r==='investigate'||r==='verify'?['wish_test','bash']:[]])
+  ...writer(r)||r==='investigate'||r==='verify'||r==='rescue'?['wish_test','bash']:[]])
 }
 export function memberAccess(s,name,args={},tests,callId){
  const m=teamMember(s)

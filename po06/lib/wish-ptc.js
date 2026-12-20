@@ -6,7 +6,7 @@ import {armTestScope,checkedPath,projectRoot,testCommand,testOutcome} from './wi
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
-import {teamMember,teamSession,memberAccess,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
+import {writer,teamMember,teamSession,memberAccess,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
 import {teamPrompt,rolePrompt} from './poteto.js'
 export {rolePrompt}
 export const isWish=teamSession
@@ -236,8 +236,8 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      else{
       const count=(record.unresolved.get(check)||0)+1
       record.unresolved.set(check,count)
-      if(!result.timedOut&&count===2&&['build','develop'].includes(teamMember(s).role))
-       result.recovery='Stop repeating the fix. Use agent_teams_send_message to captain with this check, expected vs actual and the failed premise. Request a recover or investigate task.'
+      if(!result.timedOut&&count===2&&writer(teamMember(s).role))
+       result.recovery='Stop repeating the fix. Use agent_teams_send_message to captain with this check, expected vs actual and the failed premise. Ask for independent diagnosis. If a verified blocker survives it, suggest one bounded M4 handoff with evidence.'
      }
      return result
     }finally{

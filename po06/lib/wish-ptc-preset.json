@@ -1,7 +1,7 @@
 {
   "id": "wish-teams",
   "name": "Wish Teams",
-  "description": "GLM 主持与交付，DS 细化和并行开发，Kimi 规划复杂依赖，M4 建模与视觉打磨，Codex 终验。",
+  "description": "GLM 主持与交付，DS 细化和并行开发，Kimi 规划复杂依赖，M4 按需接手难题与视觉打磨，Codex 终验。",
   "order": 7,
   "plugins": [
     {

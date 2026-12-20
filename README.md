@@ -12,10 +12,12 @@
 | K3.1 Pro | 遇到复杂依赖或方案分叉时，只读规划和评估恢复路径，最多一名 |
 | GLM 5.4 开发 | 基础设施、明确清单、核心实现与集成，另有只读 REA 角色 |
 | DeepSeek Flash | 短计划、需求补全、查证、独立开发、复现、纠偏和验证 |
-| MiniMax M4 | 仅在需要建模或打磨已有视觉效果时单路参与 |
+| MiniMax M4 | 低频接手薄弱方案、创意与视觉、明确范围的疑难实现。同队最多一名 |
 | Codex Desktop | 只在整个 Goal 交付时申请一次独立验收 |
 
-[角色与触发条件](docs/AUTOPILOT.md) · [24 条方法及出处](docs/KEYWORDS.md) · [授权说明](THIRD_PARTY_NOTICES.md)
+[角色与触发条件](docs/AUTOPILOT.md) · [离线提示词手册](docs/POTETO.html) · [角色规则与旧清单](docs/KEYWORDS.md) · [57 个外部来源](docs/POTETO-SOURCES.md) · [授权说明](THIRD_PARTY_NOTICES.md)
+
+用浏览器打开下载后的 `docs/POTETO.html`，可按角色、任务和英文原文检索。手册收录固定版本的 117 份 pstack 文档、24 条旧清单和 57 个外部来源索引。运行时只读取本地规则。方法命中不会自动增员或打开新权限。
 
 ## 自动审查与结案
 

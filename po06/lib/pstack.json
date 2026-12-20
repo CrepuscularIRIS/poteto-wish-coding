@@ -1,0 +1,1744 @@
+{
+  "version": "0.15.51",
+  "revision": "37a77f767cd0a409a746e00bff005f6a9166d218",
+  "rules": {
+    "pause-safely": {
+      "group": "playbooks",
+      "title": "安全暂停",
+      "roles": [
+        "router"
+      ],
+      "match": [
+        "暂停任务",
+        "暂停执行",
+        "pause safely"
+      ],
+      "prompt": "Stop assigning new work. Record the last safe boundary, partial changes, live resources and the exact resume check. Respect the user's pause.",
+      "path": "skills/poteto-mode/playbooks/pause-safely.md",
+      "hash": "77968cfe5f4a71a8cd33e0ae8ffcdbd88dd693a212c240457773e6c40c96c21d"
+    },
+    "session-pickup": {
+      "group": "playbooks",
+      "title": "接续旧任务",
+      "roles": [
+        "router",
+        "scout",
+        "planner"
+      ],
+      "match": [
+        "接着做",
+        "接上次",
+        "断点续",
+        "恢复任务",
+        "接续",
+        "session pickup",
+        "continue the"
+      ],
+      "prompt": "Read the board and most recent evidence. Separate completed, invalidated and unstarted work. Continue only authorized gaps.",
+      "path": "skills/poteto-mode/playbooks/session-pickup.md",
+      "hash": "15a6b61eeb89e2dd66ab8254f7c6807694a06eb103342983a7620f10c942ecf9"
+    },
+    "trace-forensics": {
+      "group": "playbooks",
+      "title": "轨迹取证",
+      "roles": [
+        "investigate",
+        "verify",
+        "scout",
+        "rescue",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "轨迹",
+        "链路追踪",
+        "trace file",
+        "trace forensics",
+        "flamegraph"
+      ],
+      "prompt": "Align clocks, reconstruct a timeline by request ID and distinguish wall time, queues, overlapping spans and gaps. Cite raw event positions.",
+      "path": "skills/poteto-mode/playbooks/trace-forensics.md",
+      "hash": "a2d5e20b544835755407b9bdd945e2b595d2e5f826b44c438cbadf92e7efd797"
+    },
+    "runtime-forensics": {
+      "group": "playbooks",
+      "title": "运行时取证",
+      "roles": [
+        "investigate",
+        "build",
+        "rescue",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "运行时取证",
+        "内存泄漏",
+        "卡死",
+        "死锁",
+        "进程爆",
+        "profiling",
+        "memory leak",
+        "deadlock"
+      ],
+      "prompt": "Choose a signal matching the symptom. Compare healthy and failing runs under one load. Connect the earliest divergence to the caller.",
+      "path": "skills/poteto-mode/playbooks/runtime-forensics.md",
+      "hash": "79634d9bbc1a6fef3fa5c852c1c723d525f7fab45568e9637121e4afc058405f"
+    },
+    "visual-parity": {
+      "group": "playbooks",
+      "title": "视觉还原",
+      "roles": [
+        "visual",
+        "develop",
+        "relief",
+        "rescue",
+        "verify"
+      ],
+      "match": [
+        "视觉还原",
+        "视觉效果",
+        "视觉回归",
+        "像素",
+        "visual parity",
+        "pixel diff",
+        "visual regression"
+      ],
+      "prompt": "Compare matched viewport, data, state and lighting. Locate visible differences on available evidence. Leave live UI checks to Desktop.",
+      "path": "skills/poteto-mode/playbooks/visual-parity.md",
+      "hash": "950ca51999a6454c98eee6bcbc3d1bbe501a4e3a5d5439b6f6ddc378991b256c"
+    },
+    "multi-phase-plan": {
+      "group": "playbooks",
+      "title": "长期分阶段方案",
+      "roles": [
+        "router",
+        "planner",
+        "rescue"
+      ],
+      "match": [
+        "长程",
+        "分阶段",
+        "分期",
+        "跨模块",
+        "多阶段",
+        "multi-phase",
+        "long horizon",
+        "dependencies"
+      ],
+      "prompt": "Give milestones, dependencies, exclusive ownership, integration order, a test per milestone and the condition that invalidates the plan.",
+      "path": "skills/poteto-mode/playbooks/multi-phase-plan.md",
+      "hash": "98e0ed1acc5410fd23ed52cc399346c7c3f83f9f6f7068f8cc52d95ff84ab653"
+    },
+    "autonomous-run": {
+      "group": "playbooks",
+      "title": "持续自主执行",
+      "roles": [
+        "router",
+        "planner"
+      ],
+      "match": [
+        "自动继续",
+        "一直做",
+        "别停",
+        "直到完成",
+        "无人值守",
+        "autonomous run",
+        "until done"
+      ],
+      "prompt": "Define an observable exit check, event to wake on, retry budget and stop condition. Reuse the last result. Stop on cancellation or exhausted authority.",
+      "path": "skills/poteto-mode/playbooks/autonomous-run.md",
+      "hash": "613c7b3079779ecfa27e1fb41a082711b5a1207e720b87f75c3aaa9b25aac480"
+    },
+    "hillclimb": {
+      "group": "playbooks",
+      "title": "受控寻优",
+      "roles": [
+        "planner",
+        "build",
+        "investigate",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "调参",
+        "持续优化",
+        "寻优",
+        "hillclimb",
+        "metric search"
+      ],
+      "prompt": "Freeze a workload, target metric, correctness floor and budget. Change one lever per round. Record losses and confirm gains on held-out cases.",
+      "path": "skills/poteto-mode/playbooks/hillclimb.md",
+      "hash": "a1d71e026d648991646533539939641f33508d5a02340f5041482ddd58116216"
+    },
+    "perf-issue": {
+      "group": "playbooks",
+      "title": "性能优化",
+      "roles": [
+        "build",
+        "develop",
+        "investigate",
+        "verify",
+        "rescue",
+        "relief"
+      ],
+      "match": [
+        "延迟",
+        "提速",
+        "性能",
+        "慢",
+        "吞吐",
+        "latency",
+        "performance",
+        "slow",
+        "throughput"
+      ],
+      "prompt": "Measure the same load before and after. Trace the limiting stage, distinguish cold and warm runs and keep a correctness check.",
+      "path": "skills/poteto-mode/playbooks/perf-issue.md",
+      "hash": "0eb3130e34798cdc0971eb1b3582856cb81023ccab0abeb64301458660be15a1"
+    },
+    "bug-fix": {
+      "group": "playbooks",
+      "title": "缺陷修复",
+      "roles": [
+        "build",
+        "develop",
+        "investigate",
+        "recover",
+        "rescue",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "修复",
+        "报错",
+        "闪退",
+        "异常",
+        "故障",
+        "bug",
+        "crash",
+        "regression"
+      ],
+      "prompt": "Reproduce at the failing boundary. Trace the first bad state. Show the test fails before the fix, passes after it and covers one nearby case.",
+      "path": "skills/poteto-mode/playbooks/bug-fix.md",
+      "hash": "eef68686ea0128d36979c39ce88f5cd5c248eb4e58f1ca3229692b9902961170"
+    },
+    "eval": {
+      "group": "playbooks",
+      "title": "盲评与消融",
+      "roles": [
+        "verify",
+        "planner",
+        "investigate",
+        "scout"
+      ],
+      "match": [
+        "消融",
+        "盲评",
+        "模型评测",
+        "ablation",
+        "blind eval",
+        "benchmark models"
+      ],
+      "prompt": "Predefine inputs, exclusions, promotion threshold and deterministic probes. Mask variant identity, pair results and disclose leakage or judge conflicts.",
+      "path": "skills/poteto-mode/playbooks/eval.md",
+      "hash": "196940939bf05151705705e333ef73e12beabe8c362f4a4593aa69fe6705cb9f"
+    },
+    "prototype": {
+      "group": "playbooks",
+      "title": "原型比选",
+      "roles": [
+        "develop",
+        "scout",
+        "rescue",
+        "visual",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "原型",
+        "灵感",
+        "创意",
+        "样机",
+        "prototype",
+        "mockup"
+      ],
+      "prompt": "Identify one decision. Compare distinct cheap options on the same input, keep the strongest behavior and report the discarded tradeoff.",
+      "path": "skills/poteto-mode/playbooks/prototype.md",
+      "hash": "7aa1f52c691c3d46d5afc527b23f90977fce869ce33573c73c81a4c7f0cde962"
+    },
+    "refactoring": {
+      "group": "playbooks",
+      "title": "行为保真的重构",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "重构",
+        "迁移",
+        "简化",
+        "refactor",
+        "migrat"
+      ],
+      "prompt": "Pin current behavior at public callers. Move one coherent slice at a time, migrate callers, rerun the contract and remove obsolete paths within scope.",
+      "path": "skills/poteto-mode/playbooks/refactoring.md",
+      "hash": "f11ff3c3ff0ea09d3ce2db0a3c11be3a3c11c279c04b83324723d0e0f984755b"
+    },
+    "feature": {
+      "group": "playbooks",
+      "title": "功能开发",
+      "roles": [
+        "build",
+        "develop",
+        "relief"
+      ],
+      "match": [
+        "实现",
+        "新功能",
+        "新增",
+        "搭建",
+        "feature",
+        "implement"
+      ],
+      "prompt": "Trace the real entry point, choose the smallest complete user path and define its data contract. Test success and a meaningful error end to end.",
+      "path": "skills/poteto-mode/playbooks/feature.md",
+      "hash": "beb7b527049eab12052deac8a32e6ee7f6cf26e7ebffb3c3f5d6cead1ec7df7e"
+    },
+    "investigation": {
+      "group": "playbooks",
+      "title": "调查事实",
+      "roles": [
+        "investigate",
+        "scout",
+        "recover",
+        "rea",
+        "rescue"
+      ],
+      "match": [
+        "调查",
+        "溯源",
+        "根因",
+        "怎么回事",
+        "investigate",
+        "root cause"
+      ],
+      "prompt": "Start from a concrete symptom or question. Trace reachable code and data. Separate verified facts from hypotheses and list the smallest discriminating check.",
+      "path": "skills/poteto-mode/playbooks/investigation.md",
+      "hash": "1009fdb6596a9c06cb93e224ec86bfb60226f2c603474c968a4f2c2983e96a69"
+    },
+    "authoring-a-skill": {
+      "group": "playbooks",
+      "title": "编写技能",
+      "roles": [
+        "build",
+        "develop",
+        "scout",
+        "relief"
+      ],
+      "match": [
+        "编写技能",
+        "新建技能",
+        "创建技能",
+        "author a skill",
+        "create a skill"
+      ],
+      "prompt": "Define positive and negative triggers, minimum examples, required artifacts and a fresh-context test. Keep execution separate from documentation.",
+      "path": "skills/poteto-mode/playbooks/authoring-a-skill.md",
+      "hash": "f6a13a445c360b48d6cd72780ac01955f45b82826476efe0e67c7559329407aa"
+    },
+    "babysit": {
+      "group": "playbooks",
+      "title": "跟进 PR 状态",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "跟进 pr",
+        "监控 pr",
+        "babysit"
+      ],
+      "prompt": "Report the current head, failing checks, accepted review findings and next event. No background monitoring or repository changes without explicit authorization.",
+      "path": "skills/poteto-mode/playbooks/babysit.md",
+      "hash": "06fed1fa997c8899d7365fb0f21c0177084fcb8d0561841d2eca753660f63a85"
+    },
+    "opening-a-pr": {
+      "group": "playbooks",
+      "title": "准备拉取请求",
+      "roles": [
+        "router",
+        "scout",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "创建 pr",
+        "提交 pr",
+        "开 pr",
+        "opening a pr",
+        "open a pr"
+      ],
+      "prompt": "Prepare a small review brief covering purpose, scope, risks and exact checks. Respect repository policy. Do not publish from a worker.",
+      "path": "skills/poteto-mode/playbooks/opening-a-pr.md",
+      "hash": "a14cf04833cd6a3eb899fb8814759c937294d0faa3da1ef09d568f45002026b4"
+    },
+    "shipping": {
+      "group": "playbooks",
+      "title": "交付核对",
+      "roles": [
+        "router",
+        "verify"
+      ],
+      "match": [
+        "发布前",
+        "上线前",
+        "交付检查",
+        "shipping",
+        "release checklist"
+      ],
+      "prompt": "Verify the exact revision, required checks, rollback path and release blockers. Record what remains external. Do not publish, merge or deploy.",
+      "path": "skills/poteto-mode/playbooks/shipping.md",
+      "hash": "486a6211859eeacfc9a85c7a9d2632b7dddecad189a6b2551212ef274ef1d85c"
+    },
+    "autopilot-full": {
+      "group": "playbooks",
+      "title": "批次交付计划",
+      "roles": [
+        "router",
+        "planner"
+      ],
+      "match": [
+        "批量交付",
+        "autopilot-full"
+      ],
+      "prompt": "Inventory the authorized queue and each item's prerequisites. Isolate failures and report verified outcomes. External writes remain separate.",
+      "path": "skills/poteto-mode/playbooks/autopilot-full.md",
+      "hash": "2a8856b7e11590f6faba87c11520e0a20f46c78dbfdaac5eceab48ea308bf787"
+    },
+    "autopilot-stack": {
+      "group": "playbooks",
+      "title": "串联变更验证",
+      "roles": [
+        "router",
+        "planner",
+        "verify"
+      ],
+      "match": [
+        "堆叠 pr",
+        "autopilot-stack",
+        "stacked pr"
+      ],
+      "prompt": "Map each change to its parent. Verify the stack in dependency order and recheck downstream evidence on base changes. Stop at verification.",
+      "path": "skills/poteto-mode/playbooks/autopilot-stack.md",
+      "hash": "3dc6961df12a74a917571c21de482b42939b728cb4879d1852c51fd9fbabd152"
+    },
+    "worktree-cleanup": {
+      "group": "playbooks",
+      "title": "工作树清点",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "清理工作树",
+        "worktree cleanup"
+      ],
+      "prompt": "Inventory owners, uncommitted changes, active work and recovery paths. Return a proposed cleanup list only. Never remove data on this signal.",
+      "path": "skills/poteto-mode/playbooks/worktree-cleanup.md",
+      "hash": "2d4d3dcc9e4ddff4770c5f2a254c7915e6bbed968861cfa0c3c45bd04f99b3a5"
+    },
+    "principle-separate-before-serializing-shared-state": {
+      "group": "principles",
+      "title": "先拆共享状态",
+      "roles": [
+        "router",
+        "planner",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "并发写",
+        "写冲突",
+        "共享状态",
+        "共享文件",
+        "shared state",
+        "write conflict"
+      ],
+      "prompt": "Give concurrent work separate outputs and a single integration owner. Serialize only the inseparable resource.",
+      "path": "skills/principle-separate-before-serializing-shared-state/SKILL.md",
+      "hash": "2e5625d686b657e0b607c329fd8043bf50261b808239308fe4c6776e2817e95a"
+    },
+    "principle-make-operations-idempotent": {
+      "group": "principles",
+      "title": "幂等与恢复",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "重试",
+        "幂等",
+        "重复提交",
+        "重复派",
+        "打断恢复",
+        "idempoten",
+        "retry"
+      ],
+      "prompt": "Define a stable operation ID and the commit point. Exercise interrupted, duplicate and reordered delivery. Check the final effect occurs once.",
+      "path": "skills/principle-make-operations-idempotent/SKILL.md",
+      "hash": "76ad0a99b6ff2a05a159accfeee48412d62f62774eb8d05bbff26a1f3aa3eab5"
+    },
+    "principle-attack-the-premise": {
+      "group": "principles",
+      "title": "推翻错误前提",
+      "roles": [
+        "recover",
+        "investigate",
+        "planner",
+        "rescue",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "两次失败",
+        "连续失败",
+        "反复失败",
+        "前提",
+        "失败两次",
+        "failed twice",
+        "wrong premise"
+      ],
+      "prompt": "Write down the shared assumption behind failed fixes. Design a cheap counterexample before proposing a third fix.",
+      "path": "skills/principle-attack-the-premise/SKILL.md",
+      "hash": "831e916c540f4b6b720b7472aeea6e6ef93996655e36cc2517221f6f2081b480"
+    },
+    "principle-fix-root-causes": {
+      "group": "principles",
+      "title": "找到首次偏差",
+      "roles": [
+        "recover",
+        "investigate",
+        "rescue",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "根因",
+        "反复报错",
+        "复发",
+        "root cause",
+        "recurring"
+      ],
+      "prompt": "Trace backwards from the error to the first invalid value. Fix its producer and test that path.",
+      "path": "skills/principle-fix-root-causes/SKILL.md",
+      "hash": "79afd7e67d8951203231f6f1ccfc7b4a1f30d8d6cdb68e92755c80012414dbeb"
+    },
+    "principle-guard-the-context-window": {
+      "group": "principles",
+      "title": "控制上下文",
+      "roles": [
+        "router",
+        "scout",
+        "planner",
+        "investigate",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "长上下文",
+        "上下文溢出",
+        "超大日志",
+        "context overflow",
+        "long context",
+        "huge log"
+      ],
+      "prompt": "Filter by ID and range before reading. Pass paths, small observations and outstanding questions. Keep bulky evidence in its authorized location.",
+      "path": "skills/principle-guard-the-context-window/SKILL.md",
+      "hash": "af0b9dd70b43628ce4a59a4d332e9d9ad055084e460f430e7a757495c627e81a"
+    },
+    "principle-never-block-on-the-human": {
+      "group": "principles",
+      "title": "可逆决定自主推进",
+      "roles": [
+        "router",
+        "planner"
+      ],
+      "match": [
+        "别问",
+        "不要问",
+        "不需要批准",
+        "自行决定",
+        "不要打扰",
+        "without asking"
+      ],
+      "prompt": "Make reversible in-scope choices and report assumptions. Continue independent work. Leave actions without permission untouched.",
+      "path": "skills/principle-never-block-on-the-human/SKILL.md",
+      "hash": "05030a7a083c337676f793881b4e93cd218e8f1dd676529f56e6ac1d3efb8d1f"
+    },
+    "principle-explain-the-number": {
+      "group": "principles",
+      "title": "解释测量值",
+      "roles": [
+        "verify",
+        "investigate",
+        "build",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "提升",
+        "倍速",
+        "百分比",
+        "加速比",
+        "speedup",
+        "percentile"
+      ],
+      "prompt": "Explain the numerator, denominator, sampling, variance and potential confounder. Verify equivalent work was performed.",
+      "path": "skills/principle-explain-the-number/SKILL.md",
+      "hash": "e6a3f00991f4949cf18a0b5c77dd3126ca4402b8553f88c9c7905e577512676e"
+    },
+    "principle-build-the-lever": {
+      "group": "principles",
+      "title": "批量操作自动化",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "批量",
+        "重复操作",
+        "批处理",
+        "codemod",
+        "bulk edit"
+      ],
+      "prompt": "Use a small reproducible transform with a dry run, representative sample and independent output check for repeated work.",
+      "path": "skills/principle-build-the-lever/SKILL.md",
+      "hash": "753d81cf9ca2a4e9d1f057429f0c63c9c622e6022dd877ec97ec15f442076aac"
+    },
+    "principle-encode-lessons-in-structure": {
+      "group": "principles",
+      "title": "把教训固化为检查",
+      "roles": [
+        "build",
+        "develop",
+        "recover",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "老问题",
+        "重复犯错",
+        "防复发",
+        "重复错误",
+        "recurring mistake"
+      ],
+      "prompt": "Turn one observed repeat failure into a structural constraint, lint or regression test. Demonstrate that the old mistake trips it.",
+      "path": "skills/principle-encode-lessons-in-structure/SKILL.md",
+      "hash": "228963799189f481827d6f28065f278bc2008ffa37030b1234cbd5814d36b9e9"
+    },
+    "principle-boundary-discipline": {
+      "group": "principles",
+      "title": "输入边界",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "输入校验",
+        "接口适配",
+        "权限边界",
+        "协议边界",
+        "validation",
+        "adapter"
+      ],
+      "prompt": "Validate untrusted data once at entry. Keep core logic independent of transport and distinguish malformed input from domain errors.",
+      "path": "skills/principle-boundary-discipline/SKILL.md",
+      "hash": "c02c26cca3906bfd57829535f8fa7ee9e00df037b4dbb24e5f85ec9e12710b48"
+    },
+    "principle-type-system-discipline": {
+      "group": "principles",
+      "title": "类型约束",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "类型安全",
+        "类型定义",
+        "类型设计",
+        "type safety",
+        "type design"
+      ],
+      "prompt": "Use distinct types for states that must not mix. Narrow at the boundary and test an invalid case.",
+      "path": "skills/principle-type-system-discipline/SKILL.md",
+      "hash": "9cd1ce345bc9d666c73c64c89c89164217b659aa4c4dde5600cbbe6f6e775461"
+    },
+    "principle-model-the-domain": {
+      "group": "principles",
+      "title": "领域建模",
+      "roles": [
+        "build",
+        "planner",
+        "develop",
+        "rescue",
+        "relief"
+      ],
+      "match": [
+        "状态机",
+        "领域建模",
+        "基座建模",
+        "数据模型",
+        "state machine",
+        "domain model"
+      ],
+      "prompt": "Represent legal states, transitions and owners in the data shape. Exclude contradictory combinations and test invalid transitions.",
+      "path": "skills/principle-model-the-domain/SKILL.md",
+      "hash": "97c6214dc6a18b93177dda6429185a8640878b36ddee6ec9400c23a0eb9be2d8"
+    },
+    "principle-foundational-thinking": {
+      "group": "principles",
+      "title": "基座设计",
+      "roles": [
+        "build",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "基座",
+        "基础设施",
+        "数据结构",
+        "foundation",
+        "data structure"
+      ],
+      "prompt": "Sketch the minimal data layout, ownership, lifetime and concurrency assumptions. Test one real consumer before broad implementation.",
+      "path": "skills/principle-foundational-thinking/SKILL.md",
+      "hash": "5c63eecf4b83ea5a99eda7a95a96cac0929d2dce7393d7089c83917bc12cf820"
+    },
+    "principle-migrate-callers-then-delete-legacy-apis": {
+      "group": "principles",
+      "title": "迁移调用方",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "旧接口",
+        "旧 API",
+        "迁移调用",
+        "legacy api",
+        "deprecated"
+      ],
+      "prompt": "List remaining callers, update them with a contract check and remove the obsolete internal path only when compatibility allows.",
+      "path": "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
+      "hash": "580ad9bb1a0994ecb924321ba49efc38a2f85c64e22c76fb133f57a78272a2e6"
+    },
+    "principle-sequence-verifiable-units": {
+      "group": "principles",
+      "title": "分段验证",
+      "roles": [
+        "planner",
+        "router",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "分阶段",
+        "多步骤",
+        "里程碑",
+        "分批",
+        "长程",
+        "milestone",
+        "multi-step"
+      ],
+      "prompt": "Order slices by what can be demonstrated independently. Assign an owner and observable exit check to each.",
+      "path": "skills/principle-sequence-verifiable-units/SKILL.md",
+      "hash": "ab0cc331cf317c07bb0ed6dd13ee9f618338b36e4e851521977bc5c4a8d429e1"
+    },
+    "principle-outcome-oriented-execution": {
+      "group": "principles",
+      "title": "以最终结果收尾",
+      "roles": [
+        "router",
+        "planner",
+        "verify"
+      ],
+      "match": [
+        "整体目标",
+        "全部完成",
+        "重写",
+        "交付目标",
+        "end state",
+        "rewrite"
+      ],
+      "prompt": "Compare the final artifact against each promised result. Mark scaffolding, skipped checks and remaining gaps explicitly.",
+      "path": "skills/principle-outcome-oriented-execution/SKILL.md",
+      "hash": "10eb91633aa570355ba4bb37088fcade2b22e498df7a58edc749e65bc5a78e2d"
+    },
+    "principle-prove-it-works": {
+      "group": "principles",
+      "title": "真实产物验证",
+      "roles": [
+        "verify",
+        "build",
+        "develop",
+        "investigate",
+        "relief"
+      ],
+      "match": [
+        "实测",
+        "验收",
+        "实际运行",
+        "验证结果",
+        "verify",
+        "prove it"
+      ],
+      "prompt": "Run the real consumer or closest allowed check. Distinguish build success, observed behavior and missing platform evidence.",
+      "path": "skills/principle-prove-it-works/SKILL.md",
+      "hash": "3d6c482e341974cfcb8d19ebf66fb1d4274d8673af35e36d3c231a6aa9e03f25"
+    },
+    "principle-test-behavior-not-implementation": {
+      "group": "principles",
+      "title": "验证可见行为",
+      "roles": [
+        "verify",
+        "build",
+        "develop",
+        "relief"
+      ],
+      "match": [
+        "单测",
+        "回归测试",
+        "测试用例",
+        "unit test",
+        "regression test"
+      ],
+      "prompt": "Assert observable outcomes. Check that a behavior regression fails while an internal refactor still passes.",
+      "path": "skills/principle-test-behavior-not-implementation/SKILL.md",
+      "hash": "42afc1a2c7176363b6410cfde06a9fd3e96f5022ba86bdb8de4838ad65c2442d"
+    },
+    "principle-exhaust-the-design-space": {
+      "group": "principles",
+      "title": "探索备选方案",
+      "roles": [
+        "scout",
+        "planner",
+        "rescue",
+        "develop",
+        "visual"
+      ],
+      "match": [
+        "想法",
+        "灵感",
+        "创意",
+        "新交互",
+        "备选方案",
+        "creative",
+        "alternatives"
+      ],
+      "prompt": "Compare two genuinely different approaches against the same use case, risk and verification cost. Recommend one.",
+      "path": "skills/principle-exhaust-the-design-space/SKILL.md",
+      "hash": "2de83d99f93f60ec6313455b0bc9aa9f0bfb93dd59f414f403691322db00d4db"
+    },
+    "principle-experience-first": {
+      "group": "principles",
+      "title": "体验优先",
+      "roles": [
+        "develop",
+        "visual",
+        "model",
+        "rescue",
+        "verify"
+      ],
+      "match": [
+        "观感",
+        "交互",
+        "光影",
+        "体验",
+        "动画",
+        "ux design",
+        "visual"
+      ],
+      "prompt": "Choose a representative user action and state. Compare hierarchy, response, failures and accessibility before cosmetic polish.",
+      "path": "skills/principle-experience-first/SKILL.md",
+      "hash": "58903529d733b1c1a7c9ccf127d45ef3c7d0d9f0b81164a4dc6b80efe6f2912b"
+    },
+    "principle-redesign-from-first-principles": {
+      "group": "principles",
+      "title": "重新审视设计",
+      "roles": [
+        "planner",
+        "rescue",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "重新设计",
+        "推倒重来",
+        "方案不够好",
+        "redesign"
+      ],
+      "prompt": "Reconstruct the minimal design from current requirements. Compare it with an incremental change and price migration risk.",
+      "path": "skills/principle-redesign-from-first-principles/SKILL.md",
+      "hash": "170e0a658783e43fee8ec5a8c2422a4abb8f69cef621dd1819a95910b8207034"
+    },
+    "principle-laziness-protocol": {
+      "group": "principles",
+      "title": "最小实现",
+      "roles": [
+        "build",
+        "develop",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "最小实现",
+        "过度设计",
+        "简化",
+        "simplify",
+        "overengineer"
+      ],
+      "prompt": "Find an existing path that already solves most of the task. Keep only changes justified by behavior.",
+      "path": "skills/principle-laziness-protocol/SKILL.md",
+      "hash": "1be6e7a435f26a75a76eb848b9c3d611b9977d0f5822361753244da25ca3ca45"
+    },
+    "principle-subtract-before-you-add": {
+      "group": "principles",
+      "title": "添加前先删冗余",
+      "roles": [
+        "build",
+        "develop",
+        "relief"
+      ],
+      "match": [
+        "去冗余",
+        "重复逻辑",
+        "删除死代码",
+        "dead code",
+        "duplicate logic"
+      ],
+      "prompt": "Identify redundant branches and cover the retained behavior first. Remove only authorized dead paths.",
+      "path": "skills/principle-subtract-before-you-add/SKILL.md",
+      "hash": "8c93bb9d1a7f38e2ef37655d93f0e790fa59903105af3d500cc8a663ebe45f3f"
+    },
+    "principle-minimize-reader-load": {
+      "group": "principles",
+      "title": "降低阅读成本",
+      "roles": [
+        "build",
+        "develop",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "可读性",
+        "可维护性",
+        "读不懂",
+        "readability"
+      ],
+      "prompt": "Reduce indirection, hidden mutation and distant definitions. Prefer a clear domain name over a paragraph explaining it.",
+      "path": "skills/principle-minimize-reader-load/SKILL.md",
+      "hash": "22d27deffb0a3726858d0d4b02d71acd4a3eb4d44e218bc89b66e49dc9823937"
+    },
+    "architect": {
+      "group": "skills",
+      "title": "架构契约",
+      "roles": [
+        "planner",
+        "build",
+        "rescue",
+        "relief"
+      ],
+      "match": [
+        "架构",
+        "跨模块",
+        "组件边界",
+        "architecture",
+        "cross-module"
+      ],
+      "prompt": "Trace a complete call and locate the single owner of each state. Name the interface, callers, failure semantics and rollback cost.",
+      "path": "skills/architect/SKILL.md",
+      "hash": "aea83d7aa109eb73402182701b14c289844663ad9c8f959fedbef2df66787ce0"
+    },
+    "arena": {
+      "group": "skills",
+      "title": "同题比选",
+      "roles": [
+        "router",
+        "planner",
+        "rescue",
+        "verify"
+      ],
+      "match": [
+        "同题",
+        "多方案比选",
+        "擂台",
+        "bakeoff",
+        "arena"
+      ],
+      "prompt": "Compare independently produced alternatives on a frozen task and shared checks. Choose one base and recheck any borrowed improvement.",
+      "path": "skills/arena/SKILL.md",
+      "hash": "24366948a9546dcb7dfc15a5cf7a4571edd917a8c1efef060b458a0fad608053"
+    },
+    "automate-me": {
+      "group": "skills",
+      "title": "提炼个人工作习惯",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "我的工作流",
+        "个人偏好",
+        "automate me"
+      ],
+      "prompt": "Separate explicit preferences from repeated observations. Propose triggers and exceptions. Never persist inferred preferences without permission.",
+      "path": "skills/automate-me/SKILL.md",
+      "hash": "ffdb2db6d56b29518f50837d4e5d9194034bb3a767d77eb76efe82351ab1489c"
+    },
+    "benchmark-checklist": {
+      "group": "skills",
+      "title": "基准检查",
+      "roles": [
+        "investigate",
+        "verify",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "基准",
+        "吞吐",
+        "压测",
+        "benchmark",
+        "latency"
+      ],
+      "prompt": "Match inputs, versions, hardware, caches and output checks. Separate warm-up and report distribution plus a baseline.",
+      "path": "skills/benchmark-checklist/SKILL.md",
+      "hash": "5efd79495e3eebf3b53814861330fe812458212958f8f009492e866c329161f6"
+    },
+    "blast-radius": {
+      "group": "skills",
+      "title": "影响范围",
+      "roles": [
+        "planner",
+        "verify",
+        "investigate",
+        "build",
+        "relief"
+      ],
+      "match": [
+        "影响范围",
+        "兼容性",
+        "回归风险",
+        "blast radius",
+        "downstream risk"
+      ],
+      "prompt": "Trace callers outside the diff. Pick the most consequential implicit dependency and check it directly.",
+      "path": "skills/blast-radius/SKILL.md",
+      "hash": "4248d03e22365207d2e5f90c9542720f80a88a6b42fd542ef88dde3cf9f9223f"
+    },
+    "bro": {
+      "group": "skills",
+      "title": "说人话",
+      "roles": [
+        "router"
+      ],
+      "match": [
+        "说人话",
+        "通俗",
+        "别说术语",
+        "plain language"
+      ],
+      "prompt": "Restate the outcome and concrete example in everyday language. Preserve any number or technical distinction that affects the decision.",
+      "path": "skills/bro/SKILL.md",
+      "hash": "aa329d0ceeeecb6822a7174ad76bb07a7826a3c52ceb6a588dec4138815084bb"
+    },
+    "correct": {
+      "group": "skills",
+      "title": "从环境阻止再犯",
+      "roles": [
+        "recover",
+        "planner",
+        "build",
+        "rescue",
+        "relief"
+      ],
+      "match": [
+        "又犯",
+        "总是出错",
+        "屡次",
+        "keeps failing"
+      ],
+      "prompt": "Find what made the wrong path easiest. Change the local example, boundary or test so the same mistake becomes hard to repeat.",
+      "path": "skills/correct/SKILL.md",
+      "hash": "e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba"
+    },
+    "create-formal-verification-skill": {
+      "group": "skills",
+      "title": "设计形式验证",
+      "roles": [
+        "planner",
+        "build",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "形式验证",
+        "形式化验证",
+        "formal verification"
+      ],
+      "prompt": "Model a bounded state space and safety properties. Tie model steps to code. Report assumptions, counterexamples and exactly what was checked.",
+      "path": "skills/create-formal-verification-skill/SKILL.md",
+      "hash": "30ef0ac27612ecd16fdc081112113221d673053cef3f8603db11932193861211"
+    },
+    "create-verification-skill": {
+      "group": "skills",
+      "title": "设计可复用验证",
+      "roles": [
+        "planner",
+        "build",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "验证技能",
+        "验收脚本",
+        "verification skill",
+        "feature map"
+      ],
+      "prompt": "Map each user-visible feature to a setup, action, expected result, negative control and evidence artifact.",
+      "path": "skills/create-verification-skill/SKILL.md",
+      "hash": "d353973547bf8ad8977eca645f4cd4feaed0d32f4b43d1448f906b0a76c4d694"
+    },
+    "figure-it-out": {
+      "group": "skills",
+      "title": "陌生大任务",
+      "roles": [
+        "planner",
+        "router",
+        "rescue"
+      ],
+      "match": [
+        "大工程",
+        "从零设计",
+        "开放任务",
+        "figure it out"
+      ],
+      "prompt": "List unknowns by decision impact. Test the riskiest premise cheaply, then make the evidence change the plan.",
+      "path": "skills/figure-it-out/SKILL.md",
+      "hash": "30693f2510b111128a6bae0d0ac35f97d972a30c0b84364dc87290b9fdc3b699"
+    },
+    "how": {
+      "group": "skills",
+      "title": "解释实现机制",
+      "roles": [
+        "scout",
+        "investigate",
+        "rea"
+      ],
+      "match": [
+        "实现原理",
+        "怎么实现",
+        "怎么工作的",
+        "how does"
+      ],
+      "prompt": "Trace a concrete input through entry point, decisions and state owner to output. Cite paths and mark unreachable branches.",
+      "path": "skills/how/SKILL.md",
+      "hash": "23d5cc79a449b9838242e7af5563aa8a4f0417bab136bbcc054b4bebc7284680"
+    },
+    "in-your-own-words": {
+      "group": "skills",
+      "title": "复述真实需求",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "复述",
+        "需求理解",
+        "理解一下",
+        "in your own words"
+      ],
+      "prompt": "Distinguish desired outcome, example mechanism and excluded work. State the best-supported reading, then proceed on reversible work.",
+      "path": "skills/in-your-own-words/SKILL.md",
+      "hash": "fa8ba74e27d7be371dc270ec78bbf816411477d0dfab185356c861ac8dd413ad"
+    },
+    "interrogate": {
+      "group": "skills",
+      "title": "独立挑战方案",
+      "roles": [
+        "rescue",
+        "planner",
+        "recover",
+        "verify"
+      ],
+      "match": [
+        "挑战",
+        "反证",
+        "方案不够",
+        "推翻",
+        "interrogate",
+        "challenge the"
+      ],
+      "prompt": "Identify the strongest objection, seek a concrete counterexample and say what would change the conclusion. No speculative veto.",
+      "path": "skills/interrogate/SKILL.md",
+      "hash": "3f3c2e9b8cf6b180dba9f32a4aff85e5691b09805232468e37a0ba45437a9984"
+    },
+    "ketchup": {
+      "group": "skills",
+      "title": "短进度汇报",
+      "roles": [
+        "router"
+      ],
+      "match": [
+        "汇报进度",
+        "进展如何",
+        "目前怎么样",
+        "catch me up"
+      ],
+      "prompt": "Report changes since the previous update, evidence, open blockers and the next meaningful decision.",
+      "path": "skills/ketchup/SKILL.md",
+      "hash": "f2923ffd14f6fc778f75a47aaed1f317fb5fd00b5701ca769d6446c74106dead"
+    },
+    "ketchup-video": {
+      "group": "skills",
+      "title": "视频进度稿",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "视频汇报",
+        "视频进度",
+        "ketchup-video"
+      ],
+      "prompt": "Prepare a short evidence-backed storyboard with timestamps, captions and unresolved decisions. Do not claim an unrendered video exists.",
+      "path": "skills/ketchup-video/SKILL.md",
+      "hash": "027aed9a01adf208aeac3a134f47d12f7c1e42d6fea03095aedc2bae58cdcfd1"
+    },
+    "maintain-formal-verification-skill": {
+      "group": "skills",
+      "title": "更新形式模型",
+      "roles": [
+        "planner",
+        "build",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "更新形式模型",
+        "模型与实现漂移",
+        "formal model drift"
+      ],
+      "prompt": "Compare the changed implementation with the model and its assumptions. Recheck the changed transitions and preserve useful counterexamples.",
+      "path": "skills/maintain-formal-verification-skill/SKILL.md",
+      "hash": "0c96f54293542d3818b68754562b338073958781a9684454611dca37592e2d2c"
+    },
+    "maintain-verification-skill": {
+      "group": "skills",
+      "title": "维护验收脚本",
+      "roles": [
+        "build",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "更新验收",
+        "维护验收",
+        "stale verification"
+      ],
+      "prompt": "Identify stale setup, selectors or expectations. Check them against the current product. Preserve the original outcome and demonstrate detection of failure.",
+      "path": "skills/maintain-verification-skill/SKILL.md",
+      "hash": "515c0eaa054b3f6be1b1fb06f2c2f173c80fddb58bbcac57576f89c479bc68e8"
+    },
+    "make-bot-ui": {
+      "group": "skills",
+      "title": "机器人操作界面",
+      "roles": [
+        "develop",
+        "build",
+        "planner",
+        "relief"
+      ],
+      "match": [
+        "机器人面板",
+        "机器人界面",
+        "bot dashboard",
+        "bot ui"
+      ],
+      "prompt": "Define the action, server boundary, authentication and failure feedback. Keep secrets off the client and use a local fixture for delivery checks.",
+      "path": "skills/make-bot-ui/SKILL.md",
+      "hash": "ad19d0bc6764287ec08c2521701974e7dac941f72e4d0fe81a24f4614494586f"
+    },
+    "no-comments": {
+      "group": "skills",
+      "title": "审查注释",
+      "roles": [
+        "verify",
+        "build",
+        "develop",
+        "relief"
+      ],
+      "match": [
+        "冗余注释",
+        "注释规范",
+        "清理注释",
+        "no-comments"
+      ],
+      "prompt": "Flag narration in the scoped diff. Keep licensing, public contracts, required directives and proven external constraints. Remove only when authorized.",
+      "path": "skills/no-comments/SKILL.md",
+      "hash": "054a46f2662c725add02d9e0440d8dcb4351f3bd0afcf797acc22a501b527b54"
+    },
+    "no-prose": {
+      "group": "skills",
+      "title": "审查指令文本",
+      "roles": [
+        "verify",
+        "planner",
+        "scout"
+      ],
+      "match": [
+        "提示词审计",
+        "指令消融",
+        "规则膨胀",
+        "no-prose",
+        "agent-facing"
+      ],
+      "prompt": "Inventory instruction sources and actual reads. Compare changes using matched tasks. Replace enforceable rules with checks and retain measured exceptions.",
+      "path": "skills/no-prose/SKILL.md",
+      "hash": "95434ab1187858c5f8025a2186d8dbef1b0791d3ea184e246fc1e6b8bbb8d070"
+    },
+    "poteto-help": {
+      "group": "skills",
+      "title": "方法选择",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "方法手册",
+        "有哪些方法",
+        "pstack help",
+        "poteto help"
+      ],
+      "prompt": "Map the user's problem to one workflow, relevant role and smallest proof. Distinguish local capabilities from upstream-only instructions.",
+      "path": "skills/poteto-help/SKILL.md",
+      "hash": "6fe8944414549949da1f4ae23935c7b238a24c54a35b77314ce30d1a40614412"
+    },
+    "poteto-mode": {
+      "group": "skills",
+      "title": "任务编排",
+      "roles": [
+        "router"
+      ],
+      "match": [
+        "土豆姐",
+        "许愿式",
+        "poteto mode"
+      ],
+      "prompt": "Translate the request into an outcome and proof, use the narrowest workflow and brief each participant only on its task and relevant evidence.",
+      "path": "skills/poteto-mode/SKILL.md",
+      "hash": "7aa026dc1fad7db0ea1ff39171e6b768ee99d03a7f46d0b9cd38973511251d81"
+    },
+    "recall": {
+      "group": "skills",
+      "title": "基于证据召回",
+      "roles": [
+        "scout",
+        "router"
+      ],
+      "match": [
+        "上次做到",
+        "找回进度",
+        "历史决策",
+        "recall context"
+      ],
+      "prompt": "Use authorized session evidence and current files to reconstruct the last decision. Revalidate stale facts and label unknowns.",
+      "path": "skills/recall/SKILL.md",
+      "hash": "1f4eda450650a7bd3948f44489a94f6c692f6a14ab9ce56ab9ed6f60c50e2258"
+    },
+    "reflect": {
+      "group": "skills",
+      "title": "复盘改进",
+      "roles": [
+        "recover",
+        "scout",
+        "planner"
+      ],
+      "match": [
+        "复盘",
+        "回顾教训",
+        "retrospective"
+      ],
+      "prompt": "Link a concrete failure to a missing feedback signal. Suggest the smallest durable change and how to measure its effect.",
+      "path": "skills/reflect/SKILL.md",
+      "hash": "6f6952f91514dc86257830da93a446c732a1af906f6acd5e5783dc587a29031e"
+    },
+    "reframe": {
+      "group": "skills",
+      "title": "拓宽视角",
+      "roles": [
+        "scout",
+        "rescue"
+      ],
+      "match": [
+        "换个角度",
+        "说不清",
+        "专业术语",
+        "reframe"
+      ],
+      "prompt": "Offer the domain terms that distinguish plausible approaches. Explain what each would change without enlarging the user's scope.",
+      "path": "skills/reframe/SKILL.md",
+      "hash": "1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3"
+    },
+    "setup-pstack": {
+      "group": "skills",
+      "title": "核对运行环境",
+      "roles": [
+        "scout",
+        "planner"
+      ],
+      "match": [
+        "安装 pstack",
+        "配置 pstack",
+        "setup pstack"
+      ],
+      "prompt": "Inventory the installed version, permissions and available verification tools. Treat unsupported host instructions as reference only.",
+      "path": "skills/setup-pstack/SKILL.md",
+      "hash": "9347e6a17d41c92fd9d57e689c63d81defbd63df18dbcd5e9858ab03de5994ea"
+    },
+    "sharpen": {
+      "group": "skills",
+      "title": "补齐专家细节",
+      "roles": [
+        "scout",
+        "rescue",
+        "develop"
+      ],
+      "match": [
+        "灵感",
+        "补全",
+        "打磨",
+        "精致",
+        "sharpen"
+      ],
+      "prompt": "Name one domain-specific omission with a visible effect. Propose the smallest change and a comparison that would prove it helps.",
+      "path": "skills/sharpen/SKILL.md",
+      "hash": "aac4f8e6a1ffd70e3763314db37d3c2eb0cfea08bc63e98907aca6dae0343031"
+    },
+    "show-me-your-work": {
+      "group": "skills",
+      "title": "过程证据",
+      "roles": [
+        "router",
+        "verify",
+        "planner"
+      ],
+      "match": [
+        "长程",
+        "过程证据",
+        "证据清单",
+        "show me your work"
+      ],
+      "prompt": "Keep compact milestone receipts with artifact paths, checks, results and gaps. Distinguish unfinished work from verified outcomes.",
+      "path": "skills/show-me-your-work/SKILL.md",
+      "hash": "ec29326ac20515f2941198205bec615320a55b21659692e19650530dbf217bde"
+    },
+    "statechart": {
+      "group": "skills",
+      "title": "状态转换图",
+      "roles": [
+        "planner",
+        "build",
+        "investigate",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "状态机",
+        "状态转换",
+        "流程图",
+        "statechart",
+        "state machine"
+      ],
+      "prompt": "Describe observable states, events, guards and effects. Check reachability, cancellation and recovery. Never claim a model check without a run.",
+      "path": "skills/statechart/SKILL.md",
+      "hash": "2797da48cd8378b4667fca315d535f21340872763934db950b120ebb578f9e47"
+    },
+    "swarm": {
+      "group": "skills",
+      "title": "分工与汇总",
+      "roles": [
+        "router",
+        "planner"
+      ],
+      "match": [
+        "并行",
+        "并发",
+        "小队",
+        "swarm",
+        "parallel"
+      ],
+      "prompt": "Assign independent work with explicit owners and one integration point. Collect each result or recorded gap before declaring completion.",
+      "path": "skills/swarm/SKILL.md",
+      "hash": "8558089df5320e4ddf61126ca3d638404341584c8307dd6d20f8984e5ae3bbd1"
+    },
+    "tdd": {
+      "group": "skills",
+      "title": "行为驱动回归",
+      "roles": [
+        "build",
+        "develop",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "先写测试",
+        "测试驱动",
+        "tdd",
+        "test first"
+      ],
+      "prompt": "Demonstrate the missing behavior with a failing test. Implement just enough, rerun it and check neighboring behavior after cleanup.",
+      "path": "skills/tdd/SKILL.md",
+      "hash": "eeb868e2dfebee528d730a67d7b17498fac4bb85dec2e38bc5c5176aca4d5d2f"
+    },
+    "teach": {
+      "group": "skills",
+      "title": "讲清原理",
+      "roles": [
+        "router",
+        "scout"
+      ],
+      "match": [
+        "教我",
+        "讲清楚",
+        "通俗解释",
+        "teach me"
+      ],
+      "prompt": "Explain one real path, the constraint behind it and a counterexample. Mark inferred history separately.",
+      "path": "skills/teach/SKILL.md",
+      "hash": "2c17f3c0a79536ca2fa3c20983def027ffd8abb4063d9bb3c97778b77557600d"
+    },
+    "technical-writing": {
+      "group": "skills",
+      "title": "技术文档",
+      "roles": [
+        "build",
+        "develop",
+        "scout",
+        "relief"
+      ],
+      "match": [
+        "技术文档",
+        "使用说明",
+        "变更说明",
+        "readme",
+        "technical writing"
+      ],
+      "prompt": "Lead with the reader's task. Include prerequisites, one verified example, expected result and the most likely failure mode.",
+      "path": "skills/technical-writing/SKILL.md",
+      "hash": "0a620885599cdde5a0a31fa39878144c10f61c894b56bf4a9ff779496e718b14"
+    },
+    "typescript-best-practices": {
+      "group": "skills",
+      "title": "TypeScript 约束",
+      "roles": [
+        "build",
+        "develop",
+        "verify",
+        "relief"
+      ],
+      "match": [
+        "typescript",
+        "tsconfig",
+        ".tsx"
+      ],
+      "prompt": "Keep inputs unknown until validated, narrow by discriminants and check public signatures. Do not silence meaningful type failures.",
+      "path": "skills/typescript-best-practices/SKILL.md",
+      "hash": "ec1dac086d3708e5940d45d250c30a37dd953b4e3cb2ca0692f5851d7a039e27"
+    },
+    "unslop": {
+      "group": "skills",
+      "title": "压缩空话",
+      "roles": [
+        "router",
+        "develop",
+        "scout"
+      ],
+      "match": [
+        "去掉套话",
+        "润色",
+        "太啰嗦",
+        "unslop"
+      ],
+      "prompt": "Cut generic praise and repetition. Keep the decision, specific observation and any uncertainty material to the reader.",
+      "path": "skills/unslop/SKILL.md",
+      "hash": "2b823fd069e031c1420180be8e0d4f5e2fd25bf2c428049e5c835c59a489b5e0"
+    },
+    "why": {
+      "group": "skills",
+      "title": "溯源设计动机",
+      "roles": [
+        "scout",
+        "investigate",
+        "planner"
+      ],
+      "match": [
+        "为什么这样",
+        "设计原因",
+        "来龙去脉",
+        "why does",
+        "design rationale"
+      ],
+      "prompt": "Distinguish what current code does from why it was introduced. Prefer dated evidence and label inferred intent.",
+      "path": "skills/why/SKILL.md",
+      "hash": "6b65b3180f1f1bd3b696d7933daf900747410c82931d220a3f57a98addb1c0fd"
+    },
+    "reproduce-and-fix-issues": {
+      "group": "benny",
+      "title": "复现问题单",
+      "roles": [
+        "investigate",
+        "build",
+        "develop",
+        "relief"
+      ],
+      "match": [
+        "复现工单",
+        "复现 issue",
+        "reproduce issue"
+      ],
+      "prompt": "Reproduce a sanitized report with a minimal fixture, check whether the current revision already fixes it and add a focused regression.",
+      "path": "automations/benny/skills/reproduce-and-fix-issues/SKILL.md",
+      "hash": "809659da0bbd0303d2a42dbe380dd117ae06b6fa3e19e4a31832a2756ae841fe"
+    },
+    "setup-benny": {
+      "group": "benny",
+      "title": "设计问题单分流",
+      "roles": [
+        "planner",
+        "scout"
+      ],
+      "match": [
+        "配置 benny",
+        "setup benny"
+      ],
+      "prompt": "Define trusted sources, ownership, allowed actions and test fixtures. Do not enable external queues or webhooks.",
+      "path": "automations/benny/skills/setup-benny/SKILL.md",
+      "hash": "1b1298536804eef289718f497a42f48aec135c8f4175b03e5ecfa11075758c59"
+    },
+    "triage-issue-reports": {
+      "group": "benny",
+      "title": "问题单分类",
+      "roles": [
+        "scout",
+        "investigate"
+      ],
+      "match": [
+        "问题分流",
+        "工单分类",
+        "issue triage"
+      ],
+      "prompt": "Group duplicates by failing behavior, identify the responsible boundary and distinguish missing evidence from a confirmed defect.",
+      "path": "automations/benny/skills/triage-issue-reports/SKILL.md",
+      "hash": "e88bb1ccc619f93d4b787bd9156fba5159f061c653fca00b6f08c65b6c77701a"
+    },
+    "worker": {
+      "group": "support",
+      "title": "成员交接",
+      "roles": [
+        "build",
+        "develop",
+        "verify",
+        "planner",
+        "investigate",
+        "scout",
+        "rescue",
+        "relief",
+        "visual",
+        "model",
+        "rea",
+        "recover"
+      ],
+      "match": [
+        "交接要求",
+        "worker handoff"
+      ],
+      "prompt": "Retain the assigned scope and bar. Share evidence paths, reversible assumptions and gaps. Do not add sign-offs or start another team.",
+      "path": "skills/poteto-mode/worker.md",
+      "hash": "d051060527ab1649fb1e69d1e7d416950264f9955c3de3635c0d63569f1b90d8"
+    },
+    "poteto-agent": {
+      "group": "support",
+      "title": "独立任务简报",
+      "roles": [
+        "router",
+        "planner"
+      ],
+      "match": [
+        "成员简报",
+        "worker brief"
+      ],
+      "prompt": "Give one outcome, a bounded scope, necessary file pointers, return format and a stopping rule. Keep unrelated instructions out.",
+      "path": "agents/poteto-agent.md",
+      "hash": "369065b46c217a5898cb1a400652c3399449252f4d5dbf8937eb8d4922d3cf6b"
+    },
+    "comment-sicko": {
+      "group": "support",
+      "title": "独立注释复核",
+      "roles": [
+        "verify"
+      ],
+      "match": [
+        "注释复核",
+        "comment review"
+      ],
+      "prompt": "Check each claimed constraint against its caller or external contract. Flag obsolete explanations without editing the files.",
+      "path": "agents/comment-sicko.md",
+      "hash": "0fb37221ab2a9159714d38f1528898e82b9758b5750f244bbe2e575bb593a1de"
+    },
+    "reproduce-automation-prompt": {
+      "group": "support",
+      "title": "复现自动化模板",
+      "roles": [
+        "planner",
+        "investigate"
+      ],
+      "match": [
+        "复现自动化",
+        "reproduction automation"
+      ],
+      "prompt": "Plan a repeatable test of a sanitized report and explicit handoff to an owner. Never publish, close issues or contact people.",
+      "path": "automations/benny/templates/reproduce-automation-prompt.md",
+      "hash": "71ec574f1844e379394ae4ef14c48d7df10afbaa319d395c788d7f856f0e6899"
+    },
+    "triage-automation-prompt": {
+      "group": "support",
+      "title": "分流自动化模板",
+      "roles": [
+        "planner",
+        "scout"
+      ],
+      "match": [
+        "自动分流",
+        "triage automation"
+      ],
+      "prompt": "Plan intake validation, deduplication, owner mapping and failure handling. Keep external changes disabled.",
+      "path": "automations/benny/templates/triage-automation-prompt.md",
+      "hash": "e0bba594547834f013ec805915610eb597e7929efe3ffbe85ae00339ee16d474"
+    }
+  }
+}

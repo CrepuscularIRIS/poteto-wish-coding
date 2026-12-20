@@ -1,5 +1,9 @@
 # Poteto 许愿方法索引
 
+[离线手册](POTETO.html) · [公开来源](POTETO-SOURCES.md) · [运行时映射](../po06/lib/pstack.json) · [模型分工](AUTOPILOT.md)
+
+## 原始清单
+
 对应 [Leo 的清单](https://x.com/double_burger_2/status/2127323678656618631)，共 22 条编号及两条补充。[运行时原文库](../po06/lib/poteto.json) 保留英文短摘、链接、适用条件与角色。GLM 队长 按工作类型选用，内部措辞不直接展示给用户。
 
 develop 沿用 build 的执行规则和按需选中的方法。investigate 和 verify 默认仅取第 17、18 条。第 19 条用于复现和纠偏。每条的 steps 是为当前插件编写的操作要求，quote 保留英文短摘。
@@ -35,7 +39,7 @@ develop 沿用 build 的执行规则和按需选中的方法。investigate 和 v
 
 ## 对照官方 Poteto Mode 的 22 个流程
 
-上面的 24 条是提示片段。以下对照 [pstack 入口](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/SKILL.md)、[任务流程](https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode/playbooks)和 [Worker 规则](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md)记录当前覆盖范围。这里只移植了部分决策与验证规则，没有安装 Cursor 的命令或整套 Skills。
+上面的 24 条是提示片段。以下对照 [pstack 入口](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/SKILL.md)、[任务流程](https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode/playbooks)和 [Worker 规则](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/worker.md)记录当前覆盖范围。22 套流程均有本地提示映射。实际执行仍由 DSH 和 AgentTeams 提供，以下列出能力边界。
 
 | 官方流程 | Wish Teams 的处理和缺口 |
 |---|---|
@@ -50,3 +54,10 @@ develop 沿用 build 的执行规则和按需选中的方法。investigate 和 v
 | Babysit、Shipping、Autopilot-full、Autopilot-stack、Worktree cleanup、Opening a PR | 不默认启用维护、合并、发布、外部发信或清理工作树。单独授权后再处理。 |
 
 [官方注释审查](https://github.com/cursor/plugins/blob/main/pstack/agents/comment-sicko.md)针对改动范围，保留许可、公共契约、不可控的外部限制等例外。未见测试文件一概豁免。DS 审查只指出冗余，不自行改文件。第 21 条的批量清理仍需用户指定。第 5、10、12 条的访谈措辞保留在索引里，日常无人值守的队长不挂载访谈。
+
+
+## 原文与更新
+
+原版为 [pstack 0.15.51](https://github.com/cursor/plugins/tree/37a77f767cd0a409a746e00bff005f6a9166d218/pstack)。手册保留非脚本测试夹具的英文 Markdown 文件。60 个主技能含 24 条工程原则，另有 22 套任务流程、3 个 Benny 技能、5 份角色或模板。其余 27 份指南和参考资料只供阅读。外部帖文和视频为主题索引，无全文承诺。
+
+重建手册时，在 cursor/plugins 的 Git 检出中保留相应提交，运行 `node po06/scripts/poteto-handbook.mjs /path/to/cursor-plugins`。脚本通过 git show 只读提取英文文件并核对 90 条记录的路径、SHA-256 和角色触发。原文与本地适配提示分栏，运行时不会加载手册或执行上游脚本。

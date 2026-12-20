@@ -27,7 +27,7 @@ patch('tools',"ctx.tools.register(Object.assign(definition, { environment: 'inde
 // Keep the grant separate through profile normalization, staged editing and
 // live expansion. Upstream role remains the member's human-readable brief.
 const memberField="name: { type: 'string', required: true, description: "+JSON.stringify(memberNaming)+" }"
-const rootField="writeRoot: { type: 'string', description: 'For build/develop only. One project-relative path, e.g. citadel/. Never include prose. Disjoint from other writers.' }"
+const rootField="writeRoot: { type: 'string', description: 'For build/develop/relief only. One project-relative path, e.g. citadel/. Never include prose. Disjoint from other writers.' }"
 const roleField="role: { type: 'string', description: 'Optional human-readable responsibility. Does not grant access.' }"
 for(const [file,from,to] of [
  ['tools',"name: { type: 'string', required: true, description: 'Unique member name inside the team.' }",memberField],

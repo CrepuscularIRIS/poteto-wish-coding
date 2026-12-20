@@ -219,3 +219,57 @@ test('handoff and evidence guidance follows the active work, never a different o
  assert.match(rolePrompt('verify'),/counterexample/)
  assert.match(rolePrompt('router'),/Serialize shared writes/)
 })
+
+test('pstack routes a bounded selection, with explicit scope ahead of keywords',async()=>{
+ const {selectMethods}=await import('../lib/poteto.js')
+ const index=JSON.parse(readFileSync(new URL('../lib/pstack.json',import.meta.url)))
+ const rules=Object.entries(index.rules)
+ assert.equal(rules.length,90)
+ assert.equal(rules.filter(([,r])=>r.path.startsWith('skills/')&&r.path.endsWith('/SKILL.md')).length,60)
+ assert.equal(rules.filter(([,r])=>r.path.includes('/playbooks/')).length,22)
+ for(const [id,r] of rules){
+  assert.match(r.hash,/^[0-9a-f]{64}$/)
+  for(const role of r.roles)assert.equal(selectMethods(role,'[p:'+id+']')[0],id)
+ }
+ assert.deepEqual(selectMethods('build',''),[])
+ assert.deepEqual(selectMethods('verify','[p:opening-a-pr]'),[])
+ assert.match(index.rules.shipping.prompt,/Do not publish/)
+ assert.equal(selectMethods('build','修复登录闪退 [p:prototype]')[0],'prototype')
+ assert.ok(selectMethods('planner','跨模块重构，长程分阶段规划').includes('multi-phase-plan'))
+ assert.ok(selectMethods('investigate','分析性能轨迹和耗时').includes('trace-forensics'))
+ assert.ok(selectMethods('rescue','挑战原方案，独立反证').includes('interrogate'))
+ assert.ok(selectMethods('develop','修复登录闪退').includes('bug-fix'))
+ assert.ok(selectMethods('build','基座设计，状态机，竞态，任务重试，迁移，回归，提速，运行时取证').length<=3)
+ assert.ok(!selectMethods('router','解释代码').includes('shipping'))
+})
+
+test('M4 can own a narrow repair or critique a plan, never both or the full repo',async()=>{
+ const {teamPlan,memberAccess}=await import('../lib/wish-teams.js')
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-m4-'))
+ try{
+  const captain={id:'lead',header:{cwd,agentPreset:'wish-teams'},snapshotEvents:()=>[]}
+  const make=(...members)=>teamPlan(captain,{plan:{members,tasks:[{id:'a',subject:'Repair',assignee:members[0].name}]}})
+  const relief={name:'relief',writeRoot:'ui'},rescue={name:'rescue'}
+  assert.throws(()=>make({name:'relief',role:'ui'}),/writeRoot/)
+  assert.throws(()=>make({...relief,writeRoot:'.'}),/writeRoot/)
+  assert.throws(()=>make(relief,rescue),/M4/)
+  assert.throws(()=>make(relief,{name:'build',writeRoot:'ui/page'}),/disjoint/)
+  assert.throws(()=>make({...rescue,writeRoot:'ui'}),/read-only/)
+  assert.equal(make(rescue).plan.members[0].model,'MiniMax-M4')
+  assert.equal(memberTools('rescue').has('edit'),false)
+  assert.equal(memberTools('relief').has('wish_asset'),false)
+  const {name:id,plan}=make(relief)
+  assert.equal(plan.members[0].model,'MiniMax-M4')
+  assert.equal(plan.members.at(-1).name,'verify')
+  const dir=join(cwd,'.agent-teams',id)
+  mkdirSync(dir,{recursive:true})
+  plan.members[0].id='m'
+  plan.tasks[0].status='in_progress'
+  writeFileSync(join(dir,'team.json'),JSON.stringify({...plan,id,captainSessionId:'lead'}))
+  const child={id:'m',header:{cwd,parentSession:'lead'},snapshotEvents:()=>[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':relief'}}]}
+  assert.ok(memberAccess(child,'write',{file_path:'ui/item.js'}))
+  assert.ok(!memberAccess(child,'write',{file_path:'api/item.js'}))
+  assert.ok(!memberAccess(child,'bash',{command:'echo bypass'}))
+ }finally{rmSync(cwd,{recursive:true,force:true})}
+})

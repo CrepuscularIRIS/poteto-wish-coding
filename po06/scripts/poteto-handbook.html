@@ -8,11 +8,11 @@
 </style>
 <header><div id="brand">WISH TEAMS　/　POTETO</div><h1>任务与提示词手册</h1>
 <div id="source"></div>
-<section><input type="search" aria-label="搜索" placeholder="搜索任务、方法、英文原文，例如 幂等、trace"><select id="group" aria-label="分类"></select><select id="role" aria-label="角色"></select><span id="count" aria-live="polite"></span></section>
+<section><input type="search" aria-label="搜索" placeholder="搜索任务、方法、英文原文，例如 幂等、trace"><select id="phase" aria-label="开发阶段"></select><select id="group" aria-label="分类"></select><select id="role" aria-label="角色"></select><span id="count" aria-live="polite"></span></section>
 </header>
 <main><nav aria-label="条目"></nav><article>
 <div id="empty" hidden>没有匹配项。请缩短关键词或切换分类。</div>
-<div id="content"><small id="label"></small><h2></h2><p id="notice"></p><p id="who"></p><p id="action" lang="en"></p><small id="match"></small>
+<div id="content"><small id="label"></small><h2></h2><p id="stage"></p><p id="notice"></p><p id="who"></p><p id="action" lang="en"></p><small id="match"></small>
 <div id="bar"><a target="_blank" rel="noopener noreferrer">打开来源 ↗</a><button id="copy">复制英文原文</button><span id="status" role="status"></span></div>
 <h3></h3><pre id="original" lang="en"></pre></div>
 <details><summary>来源及许可</summary><p>官方 pstack 文件按固定 Git 版本收录，保留 MIT 许可。适用角色、匹配词和执行建议由 Wish Teams 编写。外部帖子与视频按 poteto.fyi 的索引整理，只列主题和原始链接。手册不执行指令。</p><pre id="license"></pre></details>
@@ -20,12 +20,12 @@
 <script id="data" type="application/json"><!--DATA--></script>
 <script>
 const $=s=>document.querySelector(s)
-const {list,license,version,revision}=JSON.parse($('#data').textContent)
-const groups={playbooks:'任务流程',principles:'工程原则',skills:'专项技能',support:'成员与模板',benny:'Benny 自动化',guide:'指南与参考',leo:'Leo 旧清单',post:'公开帖子',essay:'长文',video:'访谈与演示'}
+const {list,license,version,revision,phases}=JSON.parse($('#data').textContent)
+const groups={playbooks:'任务流程',principles:'工程原则',skills:'专项技能',support:'成员与模板',benny:'Benny 自动化',guide:'指南与参考',leo:'Leo 方法清单',post:'公开帖子',essay:'长文',video:'访谈与演示'}
 const roles={router:'GLM · 队长',build:'GLM · 基座',rea:'GLM · 只读检查',develop:'DS · 开发',scout:'DS · 补全',investigate:'DS · 调查',recover:'DS · 纠偏',verify:'DS · 复核',planner:'Kimi · 长程规划',rescue:'M4 · 方案接手',relief:'M4 · 实现接手',visual:'M4 · 视觉',model:'M4 · 建模'}
 $('#license').textContent=license
 $('#source').textContent='pstack '+version+'  ·  '+revision.slice(0,8)+'　/　90 条角色规则　/　英文原文可离线查阅'
-for(const [id,all,options] of [['group','所有分类',groups],['role','所有角色',roles]]){
+for(const [id,all,options] of [['phase','所有开发阶段',Object.fromEntries(Object.entries(phases).map(([k,v])=>[k,v[0]]))],['group','所有分类',groups],['role','所有角色',roles]]){
  const menu=$('#'+id)
  menu.add(new Option(all,''))
  for(const [key,label] of Object.entries(options))menu.add(new Option(label,key))
@@ -40,7 +40,8 @@ function show(x,b){
  $('#label').textContent=groups[x.group]+'　/　'+x.id
  $('h2').textContent=x.title
  $('#who').textContent=(x.roles||[]).map(r=>roles[r]).join('　')
- $('#notice').textContent=x.method?'外部索引，下方为本地关联规则，未收录外部全文。':quote?'旧版提示词短摘，当前角色和权限以 DSH 预设为准。':x.group==='guide'?'原版参考资料，供查阅。':'下方为 DSH 适配指令，英文原版仅供查阅。'
+ $('#stage').textContent=phases[x.phase].join('　·　')
+ $('#notice').textContent=x.quiet?'原文含访谈式提问。队长仅在内部梳理需求、触发条件和例外，不自动发起访谈。':x.method?'外部索引，下方为本地关联规则，未收录外部全文。':quote?'Leo 清单中的英文短摘。当前角色和权限以 DSH 预设为准。':x.group==='guide'?'原版参考资料，供查阅。':'下方为 DSH 适配指令，英文原版仅供查阅。'
  $('#action').textContent=x.prompt||''
  $('#match').textContent=x.hash?'指定标签 [p:'+x.id+']　·　'+x.match.join(' / '):''
  $('a').href=x.url
@@ -52,11 +53,11 @@ function show(x,b){
  $('article').scrollTop=0
 }
 function draw(){
- const q=search.value.trim().toLowerCase(),g=$('#group').value,r=$('#role').value
+ const phase=$('#phase').value,q=search.value.trim().toLowerCase(),g=$('#group').value,r=$('#role').value
  const nav=$('nav');nav.replaceChildren()
  let n=0
  list.forEach((x,i)=>{
-  if((g&&x.group!==g)||(r&&!x.roles?.includes(r))||!corpus[i].includes(q))return
+  if((phase&&x.phase!==phase)||(g&&x.group!==g)||(r&&!x.roles?.includes(r))||!corpus[i].includes(q))return
   const b=document.createElement('button'),tag=document.createElement('small')
   b.textContent=x.title;tag.textContent=groups[x.group]+' · '+x.id
   b.append(tag);b.onclick=()=>show(x,b);nav.append(b)

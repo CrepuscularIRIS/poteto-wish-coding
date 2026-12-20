@@ -17,7 +17,7 @@
 
 [角色与触发条件](docs/AUTOPILOT.md) · [离线提示词手册](docs/POTETO.html) · [角色规则与旧清单](docs/KEYWORDS.md) · [57 个外部来源](docs/POTETO-SOURCES.md) · [授权说明](THIRD_PARTY_NOTICES.md)
 
-用浏览器打开下载后的 `docs/POTETO.html`，可按角色、任务和英文原文检索。手册收录固定版本的 117 份 pstack 文档、24 条旧清单和 57 个外部来源索引。运行时只读取本地规则。方法命中不会自动增员或打开新权限。
+用浏览器打开下载后的 `docs/POTETO.html`，可按开发阶段、角色、任务和英文原文检索。[从需求到验收](docs/AUTOPILOT.md#从需求到验收)列出责任人、触发条件和交付依据。手册收录固定版本的 117 份 pstack 文档、24 条旧清单和 57 个外部来源索引。运行时只读取本地规则。方法命中不会自动增员或打开新权限。
 
 ## 自动审查与结案
 

@@ -241,7 +241,8 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     const prior=displayed.get(s)
     const same=prior?.attempt===task.attemptId
     const text=section??(same?null:context(s.snapshotEvents().findLast(context)))
-    const labels=text?methodLabels(text):same?prior.labels:[]
+    const steps=same?[...prior.steps]:[]
+    const labels=text?methodLabels(text,steps):same?prior.labels:[]
     const record=proof.get(s)
     const current=record?.attempt===task.attemptId?record:null
     const data={labels,state:current?.state,unresolved:current?.unresolved.size||0,
@@ -249,7 +250,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     const signature=JSON.stringify(data)
     if(same&&signature===prior.signature)return
     publishMethods(team,member,task,data,home)
-    displayed.set(s,{attempt:task.attemptId,signature,labels})
+    displayed.set(s,{attempt:task.attemptId,signature,labels,steps})
    }catch{/* A read-only or unavailable panel must never affect the worker. */}
   }
   function context(e){
@@ -279,7 +280,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    const s=agent?.session
    if(retired(s))return 'Historical worker. Stop here. Do not resume or repeat this work.'
    if(!teamSession(s)&&!teamMember(s))return ''
-   const prompt=teamPrompt(s,fullWorker(agent))+(safety?'\nDSH shell policy: no deletion, process termination or restart commands. Never pass a safety denial to another actor or work around it.':'')
+   const prompt=teamPrompt(s,fullWorker(agent),proof.get(s))+(safety?'\nDSH shell policy: no deletion, process termination or restart commands. Never pass a safety denial to another actor or work around it.':'')
    if(!fullCaptain(agent))return prompt
    const handoff=recoveryState(s)
    return prompt+'\n'+(handoff?

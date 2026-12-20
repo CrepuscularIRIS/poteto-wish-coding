@@ -107,6 +107,13 @@ export function armTestScope(id){
 
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'"
 export function testCommand(cwd,command,receipt){
+ return boundedCommand(cwd,command,receipt)
+}
+export function workspaceCommand(cwd,root,command,receipt){
+ if(root!=='.')root=checkedPath(cwd,root)
+ return boundedCommand(cwd,command,receipt,root)
+}
+function boundedCommand(cwd,command,receipt,root){
  if(process.platform!=='linux'||!cwd||typeof command!=='string'||!command.trim()||command.length>4000||command.includes('\0'))throw Error('isolated test requires Linux, a workspace and a command')
  const base=realpathSync(cwd)
  if(base==='/'||base===homedir()||!base.startsWith('/')||/[\x00-\x1f]/.test(base))throw Error('a project directory is required')
@@ -122,16 +129,28 @@ export function testCommand(cwd,command,receipt){
   }
   throw Error('cannot mask private project link')
  })
+ let setup='',mounts='--ro-bind '+quote(base)+' /project'
+ if(root){
+  const dir=resolve(base,root)
+  const stat=lstatSync(dir,{throwIfNoEntry:false})
+  if(stat?!stat.isDirectory():/\.[^/]+$/.test(dir))throw Error('wish_exec requires an assigned directory. Use edit for single files.')
+  if(!stat)setup='/usr/bin/mkdir -p -- '+quote(dir)+'; '
+  // Only the assigned directory is writable. Keep the host HOME, sockets and
+  // credentials out of the networked process. Preserve system DNS and TLS.
+  const networkFiles=['/etc/resolv.conf','/etc/hosts','/etc/nsswitch.conf','/etc/ssl/certs','/etc/ca-certificates','/etc/passwd','/etc/group']
+  mounts=(root==='.'?'':mounts+' ')+'--bind '+quote(dir)+' '+quote(resolve('/project',root))+
+   ' --share-net '+networkFiles.filter(path=>lstatSync(path,{throwIfNoEntry:false})).map(path=>'--ro-bind '+quote(realpathSync(path))+' '+path).join(' ')
+ }
  // A scope tracks every descendant. Verify the delegated limits before starting any project code.
  const isolated='set -eu; cg=/sys/fs/cgroup$(/usr/bin/cut -c4- /proc/self/cgroup); '+
   'bounded(){ local cpu period; read -r cpu period < "$cg/cpu.max" || return 1; '+
   '[[ $cpu != max && $cpu -le $((2*period)) ]] && [ "$(<"$cg/memory.max")" -le 2147483648 ] && [ "$(<"$cg/pids.max")" -le 128 ] && [ "$(<"$cg/memory.swap.max")" = 0 ]; }; '+
   'for i in {1..60}; do bounded 2>/dev/null && break; /usr/bin/sleep 0.05; done; '+
   'bounded 2>/dev/null || { echo "Missing test resource limits" >&2; exit 125; }; '+
-  'exec /usr/bin/timeout -k 3s 70s /usr/bin/bwrap --die-with-parent --new-session --unshare-all --clearenv '+
+  setup+'exec /usr/bin/timeout -k 3s 70s /usr/bin/bwrap --die-with-parent --new-session --unshare-all --clearenv '+
   '--ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 '+
   '--dev /dev --proc /proc --tmpfs /tmp --setenv HOME /tmp --setenv PATH /usr/bin:/bin '+
-  '--ro-bind '+quote(base)+' /project '+masks.join(' ')+' --chdir /project -- /bin/bash --noprofile --norc -eo pipefail -c '+quote(command)
+  mounts+' '+masks.join(' ')+' --chdir /project -- /bin/bash --noprofile --norc -eo pipefail -c '+quote(command)
  const run='/bin/bash --noprofile --norc -c '+quote(isolated)
  if(!receipt)return run
  // Only the outer host can print the nonce. Keep it after capped output, even on failure.

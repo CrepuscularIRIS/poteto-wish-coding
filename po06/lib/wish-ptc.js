@@ -2,11 +2,11 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {statSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {armTestScope,checkedPath,projectRoot,testCommand,testOutcome} from './wish-scope.js'
+import {armTestScope,checkedPath,projectRoot,testCommand,workspaceCommand,testOutcome} from './wish-scope.js'
 import {EXTERNAL_TOOL_SCHEMAS,executeExternalReadOnlyTool,publicGithubRead} from './read-tools.js'
 import {extractUserText,isRealUserInput} from './wire.js'
 import {materialPath} from './advisor-materials.js'
-import {writer,teamMember,teamSession,memberAccess,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
+import {writer,teamMember,teamSession,memberAccess,commandRoot,memberTools,captainTools,closeTeam,teamRevision,teamState,completionProblem} from './wish-teams.js'
 import {teamPrompt,rolePrompt} from './poteto.js'
 export {rolePrompt}
 export const isWish=teamSession
@@ -183,6 +183,12 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     return
    }
    if(previous)return
+   // Keep delegated approval pinned to never and only narrow inherited file access.
+   if(m){
+    const mode=agent.ctx?.get?.('sandboxPolicy')?.resolve({session:s}).mode
+    const limit=writer(m.role)||memberTools(m.role).has('wish_asset')?'workspace-write':'read-only'
+    if(mode==='danger-full-access'||mode==='workspace-write'&&limit==='read-only')s.append('sandbox/mode',{mode:limit})
+   }
    const tools=agent.ctx?.tools,visible=tools?.view?.(agent)?.restrictableNames
    const permit=retired(s)?[]:m?memberTools(m.role):captainTools
    const lift=visible&&tools.restrict({allow:[...permit].filter(name=>visible.has(name))})
@@ -218,6 +224,39 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      try{return JSON.parse(JSON.stringify(await execute(s,args,exec)))}catch(e){return {error:e.message}}
     }},{when})
   }
+  function pendingProof(s,task){
+   const prior=proof.get(s)
+   const record=prior?.attempt===task.attemptId?prior:{attempt:task.attemptId,unresolved:new Map(),timeouts:new Set()}
+   record.state='pending';record.observed=false
+   proof.set(s,record)
+   return record
+  }
+  register('wish_exec','工作区执行','Workspace Write. Run a command from /project with network, private temporary HOME and writes only under your assigned directory. Use relative paths. No host install. Does not count as verification.',
+   schema({command:field('Project command',4000)}),async(s,args,exec)=>{
+    const task=activeTask(s)
+    if(exec.agent.ctx?.get?.('sandboxPolicy')?.resolve({session:s}).mode!=='workspace-write')
+     return {error:'Requires workspace-write. Respect the session sandbox and report the blocker.'}
+    const root=commandRoot(s,task?.attemptId)
+    if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Wait for a command slot.'}
+    // A workspace command can change the files covered by an earlier check.
+    pendingProof(s,task)
+    flights.add(s.id)
+    try{
+     return await executeBounded(s,task,exec,id=>workspaceCommand(s.header.cwd,root,args.command,id),'Workspace command')
+    }finally{flights.delete(s.id)}
+   })
+  async function executeBounded(s,task,exec,prepare,description){
+   const id='wish-test-'+randomUUID(),command=prepare(id)
+   tests.set(id,{childId:s.id,command,attempt:task.attemptId})
+   const calls=[{id,name:'bash',arguments:JSON.stringify({command,description,timeoutMs:90000})}]
+   let disarm
+   try{
+    disarm=armTestScope(id)
+    const batch=await scope.tools.execute({calls,agent:exec.agent,signal:exec.signal,toolSet:exec.toolSet})
+    if(exec.signal?.aborted||activeTask(s)?.attemptId!==task.attemptId)return {state:'cancelled'}
+    return testOutcome(batch.results?.[0]?.result,id)
+   }finally{disarm?.();tests.delete(id)}
+  }
   register('wish_test','隔离测试','Run a bounded check inside read-only /project. Private /tmp. No network or direct shell.',
    schema({command:field('Test command',4000)}),async(s,args,exec)=>{
     const task=activeTask(s)
@@ -225,25 +264,17 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
     if(placeholderCheck(args.command))return {state:'rejected',observed:false,text:'No verification evidence. Run a substantive check, or send the existing evidence to the captain as a handoff. Do not claim another verification.'}
     if(flights.has(s.id)||flights.size>=3)return {state:'busy',text:'Test slot occupied. Wait for the running check.'}
     const root=projectRoot(s.header.cwd),check=key(root,args.command.trim())
-    const prior=proof.get(s)
-    const record=prior?.attempt===task.attemptId?prior:{attempt:task.attemptId,unresolved:new Map(),timeouts:new Set()}
-    record.state='pending';record.observed=false
-    proof.set(s,record)
-    const previous=checks.get(check),id='wish-test-'+randomUUID()
-    let release,disarm
+    const record=pendingProof(s,task)
+    const previous=checks.get(check)
+    let release
     const done=new Promise(resolve=>{release=resolve})
     checks.set(check,done);flights.add(s.id)
     const stale=()=>exec.signal?.aborted||activeTask(s)?.attemptId!==task.attemptId
     try{
      if(previous)await previous
      if(stale())return {state:'cancelled'}
-     const command=testCommand(root,args.command,id)
-     tests.set(id,{childId:s.id,command,attempt:task.attemptId})
-     const calls=[{id,name:'bash',arguments:JSON.stringify({command,description:'Isolated team check',timeoutMs:90000})}]
-     disarm=armTestScope(id)
-     const batch=await scope.tools.execute({calls,agent:exec.agent,signal:exec.signal,toolSet:exec.toolSet})
-     if(stale())return {state:'cancelled'}
-     const result=testOutcome(batch.results?.[0]?.result,id)
+     const result=await executeBounded(s,task,exec,id=>testCommand(root,args.command,id),'Isolated team check')
+     if(result.state==='cancelled')return result
      Object.assign(record,{state:result.state,observed:result.observed})
      if(result.timedOut){
       record.timeouts.add(check)
@@ -258,7 +289,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
      }
      return result
     }finally{
-     disarm?.();tests.delete(id);flights.delete(s.id)
+     flights.delete(s.id)
      if(checks.get(check)===done)checks.delete(check)
      release()
     }
@@ -276,6 +307,7 @@ export function installWishTeams(ctx,{config={},home,remember,allowed=()=>true})
    const args=exec.arguments||{}
    if(teamMember(s)){
     if(!memberAccess(s,exec.name,args,tests,exec.callId)){
+     if(exec.name==='bash'&&writer(teamMember(s).role))return 'Use wish_exec for workspace commands or wish_test for independent verification. No raw host shell.'
      if(['write','edit'].includes(exec.name))return 'Write denied. Stop retrying. Report the path to the captain. Check active ownership, member.writeRoot, task inScope and exclusions. A role description grants no access.'
      return 'Outside assigned team role, path or active task.'
     }

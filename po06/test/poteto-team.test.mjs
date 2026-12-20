@@ -295,3 +295,77 @@ test('only the current Wish preset is installed and saved sessions reuse it',asy
  assert.equal(registry.resolve,lookup)
  assert.equal(registry.acquireScope,lookup)
 })
+
+test('Workspace Write commands belong to active writers and never count as verification',async t=>{
+ const {installWishTeams}=await import('../lib/wish-ptc.js')
+ const {teamId}=await import('../lib/wish-teams.js')
+ const {mkdirSync,writeFileSync}=await import('node:fs')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-ws-'))
+ t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+ const captain={id:'lead',header:{cwd,agentPreset:'wish-teams'}}
+ const id=teamId(captain),dir=join(cwd,'.agent-teams',id)
+ mkdirSync(dir,{recursive:true})
+ const member={name:'develop',id:'dev',writeRoot:'download',model:'deepseek-v4.1-flash',provider:'litellm'}
+ const task={id:'t1',assignee:'develop',attemptId:'one',status:'in_progress',inScope:['download/']}
+ const save=()=>writeFileSync(join(dir,'team.json'),JSON.stringify({id,captainSessionId:'lead',members:[member],tasks:[task]}))
+ save()
+ const events=[{type:'subagent/descriptor',data:{label:'agent-teams:'+id+':develop'}}]
+ const session={id:'dev',header:{cwd,parentSession:'lead'},snapshotEvents:()=>events,append(type,data){events.push({type,data})}}
+ let mode='danger-full-access',created,guard,tool
+ const agent={session,ctx:{get:key=>key==='sandboxPolicy'?{resolve:()=>({mode})}:undefined},model:{current:()=>({})}}
+ const scope={agents:new Map(),on(name,fn){if(name==='agent/created')created=fn},systemPrompt:{context(){}},
+  tools:{register(d){if(d.name==='wish_exec')tool=d},guard(fn){guard=fn}}}
+ installWishTeams({inject(deps,cb){if(deps.includes('tools'))cb(scope)}},{home:cwd})
+ created({agent})
+ assert.equal(events.at(-1).data.mode,'workspace-write')
+ for(const role of ['build','develop','relief'])assert.ok(memberTools(role).has('wish_exec'))
+ for(const role of ['verify','planner','investigate','scout','rescue','model'])assert.ok(!memberTools(role).has('wish_exec'))
+ const args={command:'pwd'}
+ const run=()=>tool.execute(args,{agent})
+ mode='read-only'
+ assert.match((await run()).error,/workspace-write/i)
+ mode='workspace-write'
+ assert.match(guard({agent,name:'bash',arguments:args}),/wish_exec/)
+ assert.ok(guard({agent,name:'wish_exec',arguments:{...args,sandbox_permissions:'danger-full-access'}}))
+ scope.tools.execute=async({calls:[c]})=>{
+  const arguments_=JSON.parse(c.arguments)
+  assert.equal(guard({agent,name:c.name,callId:c.id,arguments:arguments_}),undefined)
+  return {results:[{result:{content:[{text:c.id+':0'}]}}]}
+ }
+ assert.equal((await run()).state,'ready')
+ assert.match(guard({agent,name:'agent_teams_update_task',arguments:{task_id:'t1',attempt_id:'one',status:'completed',output:'done'}}),/wish_test/)
+ const {commandRoot}=await import('../lib/wish-teams.js')
+ assert.throws(()=>commandRoot(session,'old'),/assignment/)
+ task.inScope=['download/narrow/'];save()
+ assert.equal(commandRoot(session,'one'),'download/narrow')
+ task.inScope=['peer/'];save()
+ assert.throws(()=>commandRoot(session,'one'),/scope/)
+ task.inScope=['download/file.py'];save()
+ assert.throws(()=>commandRoot(session,'one'),/scope/)
+ task.inScope=['download/'];task.outOfScope=['download/keep'];save()
+ assert.match((await run()).error,/scope/i)
+ task.status='failed';save()
+ assert.ok(guard({agent,name:'wish_exec',arguments:args}))
+})
+
+test('workspace command writes only its directory and uses the network while wish_test stays isolated',async t=>{
+ const {workspaceCommand,testCommand,testOutcome}=await import('../lib/wish-scope.js')
+ const {existsSync,mkdirSync,writeFileSync}=await import('node:fs')
+ const {spawnSync}=await import('node:child_process')
+ if(process.platform!=='linux'||!existsSync('/usr/bin/bwrap')||!existsSync('/run/user/'+process.getuid()+'/systemd/private'))return t.skip('Linux user manager unavailable')
+ const cwd=mkdtempSync(join(tmpdir(),'wish-net-'))
+ t.after(()=>rmSync(cwd,{recursive:true,force:true}))
+ mkdirSync(join(cwd,'.agent-teams'));writeFileSync(join(cwd,'.agent-teams','state'),'ok')
+ mkdirSync(join(cwd,'peer'))
+ const run=cmd=>spawnSync('systemd-run',['--user','--quiet','--collect','--scope','-p','MemoryMax=512M','-p','TasksMax=64','-p','MemorySwapMax=0','-p','CPUQuota=100%','-p','RuntimeMaxSec=10s','/bin/sh','-c',cmd],{encoding:'utf8',timeout:12000})
+ const r=run(workspaceCommand(cwd,'download','echo ok >download/a; test -s /etc/resolv.conf; test ! -e .agent-teams/state; ! touch peer/no; ! touch /outside; git init -q download/repo; git -C download/repo status --short','nonce'))
+ assert.equal(r.status,0,r.stdout+r.stderr)
+ assert.ok(testOutcome({content:[{text:r.stdout}]},'nonce').observed)
+ assert.equal(readFileSync(join(cwd,'download/a'),'utf8').trim(),'ok')
+ assert.ok(!existsSync(join(cwd,'peer/no')))
+ assert.equal(run(testCommand(cwd,'test ! -e /etc/resolv.conf && ! touch download/no')).status,0)
+ assert.equal(run(workspaceCommand(cwd,'.','test ! -e .agent-teams/state && ! touch .agent-teams/no && touch local','nonce')).status,0)
+ assert.ok(existsSync(join(cwd,'local')))
+ symlinkSync(join(cwd,'peer'),join(cwd,'alias'))
+ assert.throws(()=>workspaceCommand(cwd,'alias','pwd','nonce'))
+})

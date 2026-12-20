@@ -457,9 +457,26 @@ const readers=['read','read_image','grep','glob','ops_glob','ops_grep','ops_insp
 const rea=['inspect_model_artifact','inspect_android_package','inspect_apk_signature','inspect_managed_artifact','inspect_binary_layout'].map(k=>'mcp__rea__'+k)
 export function memberTools(r){
  return new Set([...coordination,...readers.filter(n=>n!=='read_image'||r==='build'||specialty(r)),
-  ...writer(r)?['write','edit']:[],...r==='rea'?rea:[],...assetRole(r)?['wish_asset']:[],
+  ...writer(r)?['write','edit','wish_exec']:[],...r==='rea'?rea:[],...assetRole(r)?['wish_asset']:[],
   ...r==='scout'?['github_search','github_inspect']:[],
   ...writer(r)||r==='investigate'||r==='verify'||r==='rescue'?['wish_test','bash']:[]])
+}
+// Do not turn a file grant or a task with exclusions into a directory grant.
+export function commandRoot(s,attempt){
+ const m=teamMember(s),team=teamState(s,m),cwd=s.header.cwd
+ const active=team?.tasks.filter(t=>t.assignee===m?.name&&['claimed','in_progress'].includes(t.status))
+ const task=active?.[0]
+ if(!attempt||active?.length!==1||task.reassigning||task.kind==='review'||task.attemptId!==attempt||team.halted||team.runtimeControl&&team.runtimeControl.status!=='running')
+  throw Error('No exclusive active assignment')
+ const root=scopes(cwd,team.members).get(m.name)
+ if(!root||task.outOfScope?.length)throw Error('Use scoped file edits for this task scope with exclusions.')
+ if(!task.inScope?.length)return root
+ const [path]=task.inScope
+ if(task.inScope.length!==1||!['.','./'].includes(path)&&!path.endsWith('/'))
+  throw Error('wish_exec needs a single directory scope ending in /. Use file edits for narrow scopes.')
+ const target=['.','./'].includes(path)?'.':checkedPath(cwd,path)
+ if(!within(root,target))throw Error('Directory exceeds write scope')
+ return target
 }
 export function memberAccess(s,name,args={},tests,callId){
  const m=teamMember(s)

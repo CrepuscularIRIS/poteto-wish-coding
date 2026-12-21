@@ -1,0 +1,8 @@
+{
+  "lead":   { "model": "team-ds/deepseek-v4.1-flash", "effort": "high" },
+  "plan":   { "model": "team-kimi/k3.1-pro", "effort": "high" },
+  "scout":  { "model": "team-ds/deepseek-v4.1-flash", "effort": "high" },
+  "build":  { "model": "team-glm/glm-5.4", "effort": "high" },
+  "expert": { "model": "team-m4/MiniMax-M4", "enabled": true },
+  "verify": { "model": "team-ds/deepseek-v4.1-flash", "effort": "high" }
+}

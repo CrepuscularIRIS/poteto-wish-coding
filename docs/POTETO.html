@@ -41,7 +41,7 @@ function show(x,b){
  $('h2').textContent=x.title
  $('#who').textContent=(x.roles||[]).map(r=>roles[r]).join('　')
  $('#stage').textContent=phases[x.phase].join('　·　')
- $('#notice').textContent=x.quiet?'原文含访谈式提问。队长仅在内部梳理需求、触发条件和例外，不自动发起访谈。':x.method?'外部索引，下方为本地关联规则，未收录外部全文。':quote?'Leo 清单中的英文短摘。当前角色和权限以 DSH 预设为准。':x.group==='guide'?'原版参考资料，供查阅。':'下方为 DSH 适配指令，英文原版仅供查阅。'
+ $('#notice').textContent=x.quiet?'原文含访谈式提问。队长仅在内部梳理需求、触发条件和例外，不自动发起访谈。':x.method?'外部索引，下方为本地关联规则，未收录外部全文。':quote?'Leo 清单中的英文短摘。当前角色与权限以 DS Bot 配置为准。':x.group==='guide'?'原版参考资料，供查阅。':'下方为本地适配示例，英文原版仅供查阅。'
  $('#action').textContent=x.prompt||''
  $('#match').textContent=x.hash?'指定标签 [p:'+x.id+']　·　'+x.match.join(' / '):''
  $('a').href=x.url

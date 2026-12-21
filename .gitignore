@@ -2,11 +2,9 @@ node_modules/
 .env
 .env.*
 *.tgz
-.po06-tmp/
-po06/runtime/tmp/
-po06/runtime/usr/
-po06/runtime/home/
-po06/eval/release-suites.json
 *.log
-__pycache__/
 .DS_Store
+.ds-bot/
+.credentials*
+cordis.patch.yml
+local/

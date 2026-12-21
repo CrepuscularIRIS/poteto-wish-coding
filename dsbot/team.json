@@ -1,0 +1,48 @@
+{
+  "lead": {
+    "names": [
+      "Lead"
+    ],
+    "preset": "ptc",
+    "role": "项目负责人",
+    "ability": "快速理解需求、补充想法和整合信息，仅支持文本输入。"
+  },
+  "plan": {
+    "names": [
+      "Plan"
+    ],
+    "preset": "ptc",
+    "role": "方案与依赖",
+    "ability": "长程规划、架构取舍、依赖分析和恢复方案，支持看图。"
+  },
+  "scout": {
+    "names": [
+      "Scout"
+    ],
+    "preset": "ptc",
+    "role": "定位与查证",
+    "ability": "只读查证、搜索资料、排查问题和探索替代思路，仅支持文本输入。"
+  },
+  "build": {
+    "names": [],
+    "preset": "ptc",
+    "role": "实现与局部测试",
+    "ability": "基础设施、按明确要求实现功能、批量修改和测试，支持看图。"
+  },
+  "expert": {
+    "names": [
+      "Expert"
+    ],
+    "preset": "ptc",
+    "role": "高级解题与实现",
+    "ability": "疑难问题、方案纠偏、创意设计和视觉打磨，支持看图。"
+  },
+  "verify": {
+    "names": [
+      "Verify"
+    ],
+    "preset": "ptc",
+    "role": "独立验收",
+    "ability": "独立复核代码、测试与数据，仅支持文本输入。"
+  }
+}

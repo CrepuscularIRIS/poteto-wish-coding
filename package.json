@@ -1,90 +1,16 @@
 {
-  "name": "@dsh-external/dsh-wish-specializer",
-  "version": "1.14.0",
+  "name": "poteto-wish-coding",
+  "version": "2.0.0",
   "private": true,
-  "description": "Poteto Wish Coding — Wish Teams for DSH with conversational routing, scoped workers and one Desktop acceptance per Goal.",
+  "description": "Native DS Bot team template with configurable model roles and optional engineering skills.",
   "type": "module",
-  "main": "./po06/lib/index.js",
-  "exports": {
-    ".": {
-      "default": "./po06/lib/index.js"
-    },
-    "./client": {
-      "default": "./po06/lib/client.js"
-    },
-    "./check": {
-      "default": "./po06/lib/wish-check.js"
-    },
-    "./cordis.patch.yml": "./po06/cordis.patch.yml",
-    "./package.json": "./package.json"
-  },
   "license": "BSD-3-Clause",
-  "bundleDependencies": ["cc-safety-net"],
-  "peerDependencies": {
-    "cordis": ">=4.0.0-rc <5"
-  },
-  "peerDependenciesMeta": {
-    "cordis": {
-      "optional": true
-    }
-  },
-  "files": [
-    "po06/lib",
-    "po06/package.json",
-    "po06/playbooks",
-    "po06/runtime",
-    "po06/cordis.patch.yml",
-    "po06/README.md",
-    "po06/HELP-0.6.md",
-    "po06/HELP-0.6.en.md",
-    "po06/eval/HOLDOUT-v2.md",
-    "po06/eval/HOLDOUT-v1.md",
-    "docs/KEYWORDS.md",
-    "docs/POTETO.html",
-    "docs/POTETO-SOURCES.md",
-    "docs/AUTOPILOT.md",
-    "examples/profile.patch.yml",
-    "THIRD_PARTY_NOTICES.md",
-    "po06/lenses",
-    "po06/META-SUPERVISOR.md"
-  ],
-  "dsh": {
-    "bundle": {
-      "patch": "./po06/cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-slots"
-      ],
-      "external": [
-        "@deepseek-ai/dsh-client-ui-primitives"
-      ],
-      "immediately": true
-    }
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/CrepuscularIRIS/poteto-wish-coding.git"
-  },
-  "homepage": "https://github.com/CrepuscularIRIS/poteto-wish-coding#readme",
-  "bugs": {
-    "url": "https://github.com/CrepuscularIRIS/poteto-wish-coding/issues"
-  },
+  "engines": { "node": ">=22.19.0" },
+  "files": ["dsbot", "examples", "docs", "THIRD_PARTY_NOTICES.md"],
   "scripts": {
-    "test": "node po06/scripts/run-suites.mjs",
+    "test": "node --test dsbot/*.test.mjs",
+    "preview": "node --input-type=module -e \"import {compile} from './dsbot/team.mjs'; const t = compile(); console.log(t.notice, '\\n', t.pack.items.join(', '))\"",
+    "setup": "node dsbot/install.mjs",
     "pack:check": "npm pack --dry-run --ignore-scripts"
-  },
-  "keywords": [
-    "dsh",
-    "wish-driven-development",
-    "ptc",
-    "agent-teams",
-    "visual-polish",
-    "code-review"
-  ],
-  "dependencies": {
-    "cc-safety-net": "2.10.1"
   }
 }
